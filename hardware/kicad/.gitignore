@@ -1,0 +1,11 @@
+# Fichiers locaux / temporaires KiCad
+*.kicad_prl
+*-backups/
+fp-info-cache
+_autosave-*
+*.lck
+*.rpt
+__pycache__/
+# Sorties de fabrication (régénérables)
+production/
+*.avant-routage
