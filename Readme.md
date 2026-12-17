@@ -157,6 +157,13 @@ Dans le fichier `.ino`, plusieurs paramètres peuvent être ajustés :
 
 ---
 
+## 📘 Documentation
+
+- [doc/ptg82_montage_cablage.pdf](doc/ptg82_montage_cablage.pdf) : nomenclature, soudure, connecteurs, câblage des faisceaux, assemblage du boîtier.
+- [doc/ptg82_manuel_utilisation.pdf](doc/ptg82_manuel_utilisation.pdf) : mise en service, calibration, réglage du simulateur, dépannage.
+
+Les deux PDF sont générés par `doc/src/gen_docs.py` (reportlab).
+
 ## 🧩 Plan de carte électronique (Shield XLR)
 
 Un plan de réalisation (prêt à saisir dans EasyEDA ou Eagle) est disponible ici :

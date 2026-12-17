@@ -123,9 +123,9 @@ Avec KiCad, le plugin **« Fabrication Toolkit »** (gestionnaire de plugins) pr
 | PCB-08 | Routage des pistes | 🟡 En cours | **Routage automatique Freerouting fait** (28/11/2026) : 100 % des connexions, 46 vias, pistes 0,6 mm (alimentation) / 0,25 mm (signaux), plans de masse sur les 2 faces. **Reste une relecture visuelle dans KiCad**, avec retouches éventuelles. Une copie du PCB non routé est gardée (`xlr_shield.kicad_pcb.avant-routage`). |
 | PCB-09 | DRC avec les règles JLCPCB | ✅ Fait | 0 erreur, 0 connexion manquante, 0 différence avec le schéma. Restent 16 avertissements « sérigraphie hors carte », normaux (collerette des XLR). |
 | PCB-10 | Sérigraphie : nom de chaque XLR, version, rappel du brochage | ✅ Fait | À ajuster après le routage si un texte gêne. |
-| PCB-11 | **Gabarit imprimé en 3D** : poser les vrais XLR, la Leonardo et le bouton dessus avant de commander | ✅ Fait | Montage à blanc validé le 05/12/2026 (XLR, SW1, barrettes, Leonardo). Le jack DC de la Leonardo touche le dessous du shield → ajouter une rangée de barrettes de surélévation et allonger les entretoises d’autant. |
+| PCB-11 | **Gabarit imprimé en 3D** : poser les vrais XLR, la Leonardo et le bouton dessus avant de commander | ✅ Fait | Montage à blanc validé le 05/12/2026 (XLR, SW1, barrettes, Leonardo). Le jack DC de la Leonardo touche le dessous du shield. **Décision du 17/12/2026 : pas de rangée de rehausse**, écart Leonardo/shield mesuré = 10,9 mm (boîtier dimensionné sur cette valeur). |
 | PCB-12 | Générer Gerber, perçage, BOM et CPL, puis contrôler avec le visualiseur Gerber de JLC | ✅ Fait | Généré par `scripts/export_jlc.py` dans `production/jlcpcb/` (DRC 0 erreur). Références LCSC complétées : SRV05-4 C85364, polyfuse C18331, LED C2297. Placement vérifié dans l’outil JLC : rotation de 180° ajoutée pour U1 à U4 (SOT-23-6), D1 correcte. |
-| PCB-13 | Commander : 5 PCB verts, 2 couches, 1,6 mm, HASL sans plomb ; assemblage CMS sur 5 cartes (Standard, face Top) ; traversants soudés à la main ; port le moins cher | ⬜ À faire | Panier JLC prêt (≈ 119 $ TTC avec assemblage de 5 cartes ; coupon « PCBA Special Offer » de 9 $ à appliquer s’il est encore valable). Gabarit validé le 05/12/2026 : plus rien ne bloque. |
+| PCB-13 | Commander : 5 PCB verts, 2 couches, 1,6 mm, HASL sans plomb ; assemblage CMS sur 5 cartes (Standard, face Top) ; traversants soudés à la main ; port le moins cher | 🟡 Commandé | Commande JLCPCB W2026120518572672 du 05/12/2026 (PCB Y2-9323891A + PCBA), payée 108,84 $ TTC (dont 23,60 $ de port, 22,74 $ de taxes). Fichiers en revue chez JLC ; fabrication 2 jours + assemblage 3 à 4 jours + transport. |
 | PCB-14 | Versionner le projet KiCad dans `hardware/kicad/` | ✅ Fait | Scripts de génération dans `hardware/kicad/scripts/`. |
 
 ---
@@ -168,7 +168,7 @@ Avec KiCad, le plugin **« Fabrication Toolkit »** (gestionnaire de plugins) pr
 | Arduino Leonardo | ❓ |
 | 2 potentiomètres 10 kΩ | ❓ |
 | 2 encodeurs E38S6G5 | ❓ |
-| Bouton joystick #0 | ❓ |
+| Bouton joystick #0 = **largage** : fin de course d'imprimante 3D actionné en butée de la commande, câblé J5 (pin 1 GND, pin 3 D4, contact NO ; pin 2 +5V si module avec LED) | ✅ Monté |
 
 ---
 
@@ -205,6 +205,7 @@ Avec KiCad, le plugin **« Fabrication Toolkit »** (gestionnaire de plugins) pr
 | LOG-14 | Corriger `PPR` selon la référence réelle des encodeurs | ⛔ Bloqué (CAB-04) | |
 | LOG-15 | Ajouter la bibliothèque `Encoder` au dépôt (ou passer à PlatformIO avec les dépendances déclarées) | ⬜ À faire | Seule Joystick est fournie, en zip. |
 | LOG-16 | Protocole série Leonardo ↔ faux instrument (trames courtes : valeurs des axes, état de la calibration, commandes) | ⬜ À faire | Sur `Serial1` (D0/D1), à 115200 bauds. |
+| LOG-17 | **Largage** (bouton #0, D4, fin de course) : vérifier qu'un maintien en butée ne déclenche rien d'autre (aujourd'hui : calibration après 5 s, corrigé par LOG-07) | ⬜ À faire | Contact momentané : aucune conversion en impulsion nécessaire. |
 
 ---
 

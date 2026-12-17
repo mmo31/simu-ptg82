@@ -1,0 +1,10 @@
+{
+	"autodeskProduct": "Fusion",
+	"type": "script",
+	"author": "ptg82",
+	"description": {
+		"": "Crée le design « ptg82 boitier » : import du shield équipé (XLR Neutrik) et de la Leonardo"
+	},
+	"supportedOS": "windows|mac",
+	"editEnabled": true
+}
