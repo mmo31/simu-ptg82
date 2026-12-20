@@ -204,7 +204,7 @@ Avec KiCad, le plugin **« Fabrication Toolkit »** (gestionnaire de plugins) pr
 | LOG-13 | Valider les données EEPROM avec une **somme de contrôle** (CRC) et pas seulement l'identifiant `CAL_MAGIC` | ⬜ À faire | |
 | LOG-14 | Corriger `PPR` selon la référence réelle des encodeurs | ⛔ Bloqué (CAB-04) | |
 | LOG-15 | Ajouter la bibliothèque `Encoder` au dépôt (ou passer à PlatformIO avec les dépendances déclarées) | ⬜ À faire | Seule Joystick est fournie, en zip. |
-| LOG-16 | Protocole série Leonardo ↔ faux instrument (trames courtes : valeurs des axes, état de la calibration, commandes) | ⬜ À faire | Sur `Serial1` (D0/D1), à 115200 bauds. |
+| LOG-16 | Protocole série Leonardo ↔ faux instrument (trames courtes : valeurs des axes, état de la calibration, commandes) | 🟡 Spécifié | Sur `Serial1` (D0/D1), à 115200 bauds. 20/12/2026 : spécification v1 dans la documentation complète, § A4 (trames texte `$TYPE,...*CS`, messages HI, AX, ST, CL, PR, OK/ER, CC, PG/PS, KA). Reste à implémenter des deux côtés. |
 | LOG-17 | **Largage** (bouton #0, D4, fin de course) : vérifier qu'un maintien en butée ne déclenche rien d'autre (aujourd'hui : calibration après 5 s, corrigé par LOG-07) | ⬜ À faire | Contact momentané : aucune conversion en impulsion nécessaire. |
 
 ---

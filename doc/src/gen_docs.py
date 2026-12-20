@@ -3,6 +3,7 @@ Génère les documents PDF du projet ptg82 Simu shield :
   doc/ptg82_montage_cablage.pdf          guide de montage, nomenclature, connecteurs et câblage
   doc/ptg82_manuel_utilisation.pdf       manuel d'utilisation
   doc/ptg82_fabrication_instrument.pdf   fabrication du faux instrument (RP2040-Zero + OLED I2C)
+  doc/ptg82_documentation_complete.pdf   tout en un : fonctionnement, protocole, mode d'emploi, fabrication
 
 Usage : python doc/src/gen_docs.py   (reportlab requis : pip install reportlab)
 Les images sont dans doc/img/ (rendus KiCad et captures Fusion).
@@ -17,6 +18,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.graphics.shapes import Circle, Drawing, Line, Rect, String
 import math
+import re
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
@@ -62,12 +64,19 @@ def P(t, st="p"):
     return Paragraph(t, S[st])
 
 
+PREFIXE = ""   # lettre de partie ajoutée devant les numéros de section (document complet)
+
+
+def _num(t):
+    return re.sub(r"^(\d+)", PREFIXE + r"\1", t) if PREFIXE else t
+
+
 def H1(t):
-    return P(t, "h1")
+    return P(_num(t), "h1")
 
 
 def H2(t):
-    return P(t, "h2")
+    return P(_num(t), "h2")
 
 
 def L(*items):
@@ -226,9 +235,9 @@ def schema_broches_xlr(roles=None):
 # =====================================================================================
 # Document 1 : montage et câblage
 # =====================================================================================
-def doc_montage():
+def doc_montage(seul=True):
     h = page_de_garde("Guide de montage et de câblage",
-                      "Nomenclature · soudure · connecteurs · faisceaux · boîtier", "boitier_ferme.png")
+                      "Nomenclature · soudure · connecteurs · faisceaux · boîtier", "boitier_ferme.png") if seul else []
 
     # ---------------------------------------------------------------- 1. Présentation
     h += [H1("1. Vue d'ensemble")]
@@ -496,15 +505,17 @@ def doc_montage():
     h += [P("Fichiers sources : schéma et PCB KiCad dans <font face='Mono'>hardware/kicad/</font> (câblage décrit "
             "dans <font face='Mono'>scripts/design.py</font>), boîtier dans <font face='Mono'>hardware/boitier/</font> "
             "(<font face='Mono'>cad_boitier.py</font>, fichiers STL/STEP et export Fusion 360).")]
+    if not seul:
+        return h
     construire("ptg82_montage_cablage.pdf", "Montage et câblage", h)
 
 
 # =====================================================================================
 # Document 2 : manuel d'utilisation
 # =====================================================================================
-def doc_manuel():
+def doc_manuel(seul=True):
     h = page_de_garde("Manuel d'utilisation", "Branchement · calibration · réglage du simulateur · dépannage",
-                      "boitier_ferme.png")
+                      "boitier_ferme.png") if seul else []
 
     h += [H1("1. Présentation")]
     h += [P("Le boîtier ptg82 relie les commandes de vol du fuselage d'ASK-21 au PC. Windows le reconnaît "
@@ -618,6 +629,8 @@ def doc_manuel():
             ["Calibration", "Mémorisée dans la Leonardo (EEPROM), conservée hors tension"]], [0.4, 0.6])
     h += [P("Entretien : aucun. Pour mettre à jour le firmware, brancher l'USB par le passage latéral, sans ouvrir "
             "le boîtier (voir le guide de montage § 7).")]
+    if not seul:
+        return h
     construire("ptg82_manuel_utilisation.pdf", "Manuel d'utilisation", h)
 
 
@@ -911,14 +924,21 @@ def schema_faire_epissure():
     return [d, Spacer(1, 4)]
 
 
-def doc_instrument():
+def doc_instrument(seul=True):
+    if not seul:
+        return contenu_instrument()
     h = [Spacer(1, 30 * mm), P("ptg82 Simu shield", "sous"), Spacer(1, 4 * mm),
          P("Fabrication du faux instrument", "titre"), Spacer(1, 4 * mm),
          P("RP2040-Zero · écran OLED 1,3\" I2C · molettes et boutons de menu · faisceau F6", "sous"),
          Spacer(1, 10 * mm)]
     h += schema_rp2040()
     h += [Spacer(1, 8 * mm), P("Version %s du %s" % (VERSION, DATE), "sous"), PageBreak()]
+    h += contenu_instrument()
+    construire("ptg82_fabrication_instrument.pdf", "Fabrication de l'instrument", h)
 
+
+def contenu_instrument():
+    h = []
     # ---------------------------------------------------------------- 1
     h += [H1("1. Principe")]
     h += [P("Le faux instrument est un petit écran piloté par son propre microcontrôleur, un <b>RP2040-Zero</b>. "
@@ -1222,10 +1242,346 @@ def doc_instrument():
     h += L("<font face='Mono'>instrument/test_cablage/test_cablage.ino</font> : source du programme de test.",
            "<font face='Mono'>test_cablage_sh1106.uf2</font>, <font face='Mono'>test_cablage_ssd1306.uf2</font> : "
            "programmes compilés, prêts à copier sur la carte.")
-    construire("ptg82_fabrication_instrument.pdf", "Fabrication de l'instrument", h)
+    return h
+
+
+# =====================================================================================
+# Document 4 : documentation complète (fonctionnement + mode d'emploi + fabrication)
+# =====================================================================================
+def trame(corps):
+    """Trame du protocole LOG-16 : $corps*XX, XX = OU exclusif des caractères de corps, en hexadécimal."""
+    x = 0
+    for c in corps:
+        x ^= ord(c)
+    return "$%s*%02X" % (corps, x)
+
+
+def _bloc(d, x, y, w, h, titre, lignes, fond, bord, coul_titre=BLEU):
+    d.add(Rect(x, y, w, h, rx=5, ry=5, fillColor=fond, strokeColor=bord, strokeWidth=1.3))
+    d.add(String(x + w / 2, y + h - 13, titre, fontName="UI-B", fontSize=9, textAnchor="middle", fillColor=coul_titre))
+    for k, t in enumerate(lignes):
+        d.add(String(x + w / 2, y + h - 26 - 10.5 * k, t, fontName="UI", fontSize=7.5, textAnchor="middle"))
+
+
+def _fleche(d, x1, y1, x2, y2, coul, larg=1.6, double=False, texte=None, dy_txt=4):
+    d.add(Line(x1, y1, x2, y2, strokeColor=coul, strokeWidth=larg))
+    def pointe(xa, ya, xb, yb):
+        a = math.atan2(yb - ya, xb - xa)
+        for s_ in (0.45, -0.45):
+            d.add(Line(xb, yb, xb - 7 * math.cos(a + s_), yb - 7 * math.sin(a + s_), strokeColor=coul, strokeWidth=larg))
+    pointe(x1, y1, x2, y2)
+    if double:
+        pointe(x2, y2, x1, y1)
+    if texte:
+        d.add(String((x1 + x2) / 2, (y1 + y2) / 2 + dy_txt, texte, fontName="UI", fontSize=7.2,
+                     textAnchor="middle", fillColor=coul))
+
+
+def schema_principe():
+    """Schéma de principe de l'ensemble : capteurs, boîtier (shield + Leonardo), PC, instrument."""
+    W, H = LARGEUR, 330
+    d = Drawing(W, H)
+    gris, bleu, vert, viol, orange = (colors.HexColor(c) for c in ("#4A5A70", "#1F5FA8", "#2E7D32", "#6A3FA0", "#C77700"))
+    clair = colors.HexColor("#EEF2F7")
+    # Capteurs du cockpit
+    capteurs = [("Manche : profondeur", "potentiomètre · F1"), ("Manche : gauchissement", "potentiomètre · F2"),
+                ("Palonnier", "encodeur · F3"), ("Aérofreins", "encodeur · F4"), ("Largage", "fin de course · F5"),
+                ("Réserves", "F7 · F8")]
+    d.add(String(10, H - 12, "COCKPIT (fuselage ASK-21)", fontName="UI-B", fontSize=8.5, fillColor=gris))
+    for k, (n, t) in enumerate(capteurs):
+        y = H - 48 - 36 * k
+        _bloc(d, 10, y, 118, 30, n, [t], colors.white, gris)
+        _fleche(d, 128, y + 15, 178, y + 15, gris, 1.2)
+    # Boîtier
+    d.add(Rect(178, 92, 150, H - 104, rx=6, ry=6, fillColor=clair, strokeColor=BLEU, strokeWidth=1.5))
+    d.add(String(253, H - 26, "BOÎTIER ptg82", fontName="UI-B", fontSize=9.5, textAnchor="middle", fillColor=BLEU))
+    _bloc(d, 188, 200, 130, 92, "Shield XLR", ["8 embases XLR 5 broches", "220 Ω série + protection ESD",
+                                               "polyfuse 300 mA (+5 V capteurs)", "TX ramené à 3,3 V", "SW1 + LED"],
+          colors.white, BLEU)
+    _bloc(d, 188, 102, 130, 84, "Calculateur PRINCIPAL", ["Arduino Leonardo (ATmega32U4)", "lit les capteurs",
+                                                          "calibration (EEPROM)", "joystick USB HID"],
+          colors.white, BLEU)
+    _fleche(d, 253, 200, 253, 186, BLEU, 1.6, double=True)
+    # PC
+    _bloc(d, 392, 220, 120, 66, "PC + simulateur", ["Windows : « Arduino Leonardo »", "axes X, RX, Y, Z", "bouton 1"],
+          colors.white, vert, vert)
+    _fleche(d, 318, 176, 392, 240, vert, 2)
+    d.add(String(352, 186, "USB", fontName="UI-B", fontSize=7.5, fillColor=vert))
+    # Instrument
+    d.add(Rect(330, 8, W - 338, 168, rx=6, ry=6, fillColor=colors.HexColor("#F4EFFA"), strokeColor=viol, strokeWidth=1.5))
+    d.add(String(330 + (W - 338) / 2, 162, "FAUX INSTRUMENT (tableau de bord, Ø 57)", fontName="UI-B", fontSize=8.5,
+                 textAnchor="middle", fillColor=viol))
+    _bloc(d, 345, 62, 110, 84, "Calculateur SECONDAIRE", ["RP2040-Zero", "menus, affichage", "sons", "commandes"],
+          colors.white, viol, viol)
+    _bloc(d, 465, 106, 40, 40, "OLED", ["I2C"], colors.white, viol, viol)
+    _bloc(d, 465, 62, 40, 40, "Son", ["buzzer"], colors.white, viol, viol)
+    _bloc(d, 345, 16, 160, 38, "2 molettes + 2 boutons", ["SÉLECTEUR · RÉGLAGE · VALIDER · RETOUR"], colors.white, viol, viol)
+    _fleche(d, 455, 126, 465, 126, viol, 1.2)
+    _fleche(d, 455, 82, 465, 82, viol, 1.2)
+    _fleche(d, 400, 54, 400, 62, viol, 1.2)
+    # Liaison F6
+    d.add(Line(253, 102, 253, 70, strokeColor=orange, strokeWidth=2.5))
+    _fleche(d, 253, 70, 345, 104, orange, 2.5, double=True)
+    d.add(String(190, 56, "Faisceau F6 (J6, XLR 5) :", fontName="UI-B", fontSize=7.8, fillColor=orange))
+    d.add(String(190, 45, "+5 V, GND, série 115200 bauds", fontName="UI", fontSize=7.5, fillColor=orange))
+    d.add(String(190, 34, "TX → RX et RX ← TX (3,3 V)", fontName="UI", fontSize=7.5, fillColor=orange))
+    d.add(String(10, 20, "Flux : capteurs → Leonardo → PC.", fontName="UI", fontSize=7.5, fillColor=gris))
+    d.add(String(10, 9, "L'instrument ne parle qu'à la Leonardo.", fontName="UI", fontSize=7.5, fillColor=gris))
+    return [d, Spacer(1, 6)]
+
+
+def schema_sequence():
+    """Exemple d'échange : démarrage puis calibration pilotée depuis l'instrument."""
+    msgs = [  # (sens, texte) ; sens > 0 : instrument → Leonardo
+        (1, "HI,1,1 (bonjour : version firmware, version protocole)"),
+        (-1, "HI,1,1 (réponse de la Leonardo)"),
+        (-1, "AX,512,498,511,0,0   (25 fois par seconde)"),
+        (1, "CC,CAL   (menu « Calibrer », VALIDER)"),
+        (-1, "OK,CAL   puis ST,C,1"),
+        (-1, "CL,X,102,915,604   (10 fois par seconde, par axe)"),
+        (1, "CC,SAV   (VALIDER : enregistrer)"),
+        (-1, "OK,SAV   puis ST,N,1"),
+    ]
+    W = LARGEUR
+    pas = 24
+    H = 40 + pas * len(msgs)
+    d = Drawing(W, H)
+    xi, xl = 90, W - 90
+    viol, bleu, gris = colors.HexColor("#6A3FA0"), colors.HexColor("#1F5FA8"), colors.HexColor("#8A94A6")
+    for x, n, c in ((xi, "Instrument (RP2040)", viol), (xl, "Leonardo", bleu)):
+        d.add(String(x, H - 12, n, fontName="UI-B", fontSize=9, textAnchor="middle", fillColor=c))
+        d.add(Line(x, H - 18, x, 6, strokeColor=gris, strokeWidth=1, strokeDashArray=[3, 3]))
+    for k, (sens, t) in enumerate(msgs):
+        y = H - 36 - pas * k
+        if sens > 0:
+            _fleche(d, xi, y, xl, y, viol, 1.4)
+        else:
+            _fleche(d, xl, y, xi, y, bleu, 1.4)
+        d.add(String((xi + xl) / 2, y + 4, t, fontName="Mono", fontSize=7.6, textAnchor="middle",
+                     fillColor=viol if sens > 0 else bleu))
+    return [d, Spacer(1, 6)]
+
+
+def page_partie(lettre, titre, sous_titre, image=None):
+    out = [PageBreak(), Spacer(1, 50 * mm), P("Partie %s" % lettre, "sous"), Spacer(1, 4 * mm), P(titre, "titre"),
+           Spacer(1, 4 * mm), P(sous_titre, "sous"), Spacer(1, 12 * mm)]
+    if image:
+        out += I(image, 0.7)
+    return out + [PageBreak()]
+
+
+def partie_fonctionnement():
+    h = []
+    h += [H1("1. Vue d'ensemble")]
+    h += [P("Le simulateur de planeur ASK-21 utilise un vrai fuselage. Ses commandes de vol (manche, palonnier, "
+            "aérofreins, largage) sont équipées de capteurs, et un boîtier les présente au PC comme un "
+            "<b>joystick USB</b> standard : aucun pilote, compatible avec tous les simulateurs (Condor, "
+            "MSFS, X-Plane…). Un <b>faux instrument</b> rond de 57 mm, dans le tableau de bord, sert d'écran de "
+            "réglage : calibration guidée, affichage des axes, réglages, et plus tard un variomètre sonore.")]
+    h += [P("L'ensemble repose sur <b>deux calculateurs</b> qui se partagent le travail :")]
+    h += L("le <b>calculateur principal</b>, une Arduino Leonardo dans le boîtier : il lit tous les capteurs et "
+           "produit le joystick USB. C'est lui qui fait voler le planeur ; il doit fonctionner seul, instrument "
+           "débranché ;",
+           "le <b>calculateur secondaire</b>, un RP2040-Zero dans le faux instrument : il gère l'écran, les "
+           "molettes, les boutons et le buzzer. Il ne parle qu'à la Leonardo, par une liaison série.")
+    h += schema_principe()
+    h += [P("<b>Pourquoi deux calculateurs ?</b> La Leonardo n'a que 2,5 ko de mémoire vive : l'image d'un écran "
+            "128 × 64 et des menus ne tiendraient pas à côté de la lecture des capteurs. Le RP2040 (264 ko, "
+            "2 cœurs à 133 MHz) s'en charge sans contrainte, et un plantage de l'instrument n'affecte jamais "
+            "les commandes de vol.", "p")]
+    h += [PageBreak()]
+
+    h += [H1("2. Le calculateur principal : boîtier et Leonardo")]
+    h += [H2("2.1 Matériel")]
+    h += [P("Le boîtier contient une <b>Arduino Leonardo</b> (microcontrôleur ATmega32U4 à 16 MHz, USB intégré) "
+            "et le <b>shield XLR</b> empilé dessus. Le shield ne contient aucune intelligence : il relie chaque "
+            "embase XLR aux broches de la Leonardo et protège les entrées.")]
+    h += L("<b>Résistances série 220 Ω</b> sur chaque signal : limitent le courant en cas de faux contact ou de "
+           "décharge électrostatique sur un câble de plusieurs mètres.",
+           "<b>Polyfuse 300 mA</b> sur le +5 V des capteurs : un court-circuit dans un faisceau coupe "
+           "l'alimentation des capteurs sans détruire la Leonardo ni le port USB ; il se réarme seul.",
+           "<b>Pont diviseur sur TX</b> (D1 → J6) : la Leonardo travaille en 5 V, le RP2040 en 3,3 V et n'est "
+           "pas tolérant au 5 V. Dans l'autre sens, les 3,3 V du RP2040 sont lus comme un « 1 » par la Leonardo.",
+           "<b>Bouton SW1 et LED</b> : bouton de calibration (D5) et témoin d'alimentation des capteurs.")
+    h += T([["Broche Leonardo", "Connecteur", "Capteur", "Lecture"],
+            ["A0", "J1 PROFONDEUR", "Potentiomètre 10 kΩ", "Convertisseur analogique 10 bits (0 à 1023)"],
+            ["A1", "J2 GAUCHISSEMENT", "Potentiomètre 10 kΩ", "Idem"],
+            ["D2, D3", "J3 PALONNIER", "Encodeur incrémental", "Interruptions, quadrature × 4"],
+            ["D7, D8", "J4 AÉROFREINS", "Encodeur incrémental", "Idem (D7 sous interruption)"],
+            ["D4", "J5 LARGAGE", "Contact fin de course", "Entrée avec rappel interne, appuyé = 0"],
+            ["D5", "SW1 du shield", "Bouton de calibration", "Idem"],
+            ["D1 (TX), D0 (RX)", "J6 INSTRUMENT", "Faux instrument", "Liaison série Serial1, 115200 bauds"],
+            ["A2 à A5", "J7, J8", "Réserves", "Analogique ou tout-ou-rien"]], [0.18, 0.2, 0.22, 0.4])
+    h += [H2("2.2 Logiciel")]
+    h += [P("Le firmware (<font face='Mono'>controler/controler-with-calibration.ino</font>) tourne en boucle, "
+            "environ 1 000 fois par seconde :")]
+    h += N("<b>Potentiomètres</b> : lecture analogique, filtrage (moyenne avec la mesure précédente), puis mise à "
+           "l'échelle entre les butées calibrées. La valeur n'est envoyée que si elle bouge de plus de 2 points "
+           "(zone morte), pour éviter le scintillement.",
+           "<b>Encodeurs</b> : la bibliothèque Encoder compte les fronts des deux voies A et B sous interruption "
+           "(4 pas par trait, le sens est donné par l'ordre des fronts). Le compteur est ensuite ramené à la "
+           "plage 0 à 1023 avec la course calibrée.",
+           "<b>Bouton de largage</b> : anti-rebond de 10 ms, publié comme bouton 1 du joystick.",
+           "<b>Rapport USB</b> : la bibliothèque Joystick envoie au PC un rapport HID (axes X, RX, Y, Z, boutons) "
+           "à chaque changement.",
+           "<b>Calibration</b> : en mode calibration, le firmware relève le mini et le maxi de chaque axe pendant "
+           "qu'on bouge les commandes, puis les enregistre en <b>EEPROM</b> (mémoire conservée hors tension).")
+    h += astuce("Les encodeurs ne connaissent pas leur position absolue : à la mise sous tension, ils partent du "
+                "point où se trouve la commande. D'où la consigne de démarrer palonnier au neutre et aérofreins "
+                "rentrés (évolution prévue : recentrage et butées, BACKLOG LOG-03 à LOG-05).", "Encodeurs")
+    h += attention("Le firmware actuel lit encore l'encodeur des aérofreins sur D0/D1 : il faut le passer sur "
+                   "D7/D8 (voir la partie C, § C7). Les fonctions liées à l'instrument (liaison série, bouton D5) "
+                   "sont à écrire (LOG-07, LOG-16).", "État du firmware")
+    h += [PageBreak()]
+
+    h += [H1("3. Le calculateur secondaire : faux instrument")]
+    h += [H2("3.1 Matériel")]
+    h += T([["Élément", "Liaison", "Détail"],
+            ["RP2040-Zero (Waveshare)", "—", "RP2040 double cœur 133 MHz, 264 ko de RAM, 2 Mo de flash, USB-C, "
+             "régulateur 5 V → 3,3 V, LED RVB WS2812 (GP16)"],
+            ["Écran OLED 1,3\" 128 × 64", "I2C1 : SDA GP6, SCK GP7, adresse 0x3C", "Contrôleur SH1106, alimenté en 3,3 V"],
+            ["Potentiomètres SÉLECTEUR / RÉGLAGE", "GP26 / GP27 (ADC 12 bits, 0 à 4095)",
+             "Entre 3,3 V et GND, curseur sur l'entrée analogique"],
+            ["Boutons VALIDER / RETOUR", "GP15 / GP10", "Vers GND, rappel interne : appuyé = 0"],
+            ["Buzzer piézo passif", "GP5 via 100 Ω", "Fréquence générée par le RP2040 (PIO) : tics, bips, vario"],
+            ["Liaison avec la Leonardo", "GP0 = TX, GP1 = RX (UART0)", "Via le faisceau F6, 115200 bauds"]],
+           [0.27, 0.3, 0.43])
+    h += [P("Le RP2040 est alimenté par le +5 V du faisceau F6 (protégé par le polyfuse du boîtier). Son régulateur "
+            "produit le 3,3 V de l'écran et des potentiomètres. Le port USB-C sert uniquement à le programmer.")]
+    h += [H2("3.2 Logiciel (prévu, BACKLOG ECR-03, ECR-07, ECR-10)")]
+    h += L("<b>Pages</b> : accueil (axes en barres), calibration guidée, réglages, diagnostic (valeurs brutes, "
+           "liaison), puis variomètre.",
+           "<b>Navigation</b> : la molette SÉLECTEUR parcourt les lignes (un tic sonore par ligne), la molette "
+           "RÉGLAGE ajuste la valeur de la ligne, VALIDER confirme, RETOUR remonte d'un niveau.",
+           "<b>Données</b> : l'instrument n'a aucune donnée propre. Il affiche ce que la Leonardo lui envoie et lui "
+           "transmet les commandes ; les réglages sont stockés dans l'EEPROM de la Leonardo.",
+           "<b>Sûreté</b> : sans trame reçue pendant 1 s, l'instrument affiche « LIAISON ? » ; la Leonardo, elle, "
+           "continue de fonctionner normalement.")
+    h += [P("Programmes de test déjà écrits et validés : <font face='Mono'>test_ecran</font>, "
+            "<font face='Mono'>test_potars</font>, <font face='Mono'>test_buzzer</font>, "
+            "<font face='Mono'>test_cablage</font> (dossier <font face='Mono'>instrument/</font>).")]
+    h += [PageBreak()]
+
+    h += [H1("4. Protocole de communication entre les deux calculateurs")]
+    h += boite("Spécification v1", "Ce chapitre est la référence pour écrire les deux firmwares (BACKLOG LOG-16, "
+               "ECR-03). Il n'est pas encore implémenté.", GRIS, BLEU)
+    h += [H2("4.1 Couche physique")]
+    h += T([["Paramètre", "Valeur"],
+            ["Support", "Faisceau F6 : broche 3 = Leonardo TX (D1) → RP2040 RX (GP1) ; broche 4 = RP2040 TX (GP0) → "
+             "Leonardo RX (D0) ; broche 1 = GND commun"],
+            ["Niveaux", "3,3 V (le shield abaisse le TX 5 V de la Leonardo)"],
+            ["Format", "UART asynchrone, <b>115200 bauds, 8 bits, sans parité, 1 bit de stop</b> (8N1)"],
+            ["Ports", "Leonardo : <font face='Mono'>Serial1</font> (le <font face='Mono'>Serial</font> USB reste libre "
+             "pour le diagnostic) ; RP2040 : <font face='Mono'>Serial1</font> (UART0)"]], [0.2, 0.8])
+    h += [H2("4.2 Format des trames")]
+    h += [P("Les trames sont des <b>lignes de texte ASCII</b>, lisibles dans un moniteur série, sur le modèle "
+            "NMEA :")]
+    h += [code("$&lt;TYPE&gt;,&lt;champ1&gt;,&lt;champ2&gt;,...*&lt;CS&gt;\\n")]
+    h += L("<font face='Mono'>$</font> : début de trame. Tout ce qui précède est ignoré (resynchronisation "
+           "automatique après une coupure).",
+           "<font face='Mono'>TYPE</font> : 2 lettres majuscules ; champs séparés par des virgules, entiers "
+           "décimaux ou mots courts.",
+           "<font face='Mono'>CS</font> : somme de contrôle, OU exclusif de tous les caractères entre "
+           "<font face='Mono'>$</font> et <font face='Mono'>*</font>, écrit en 2 chiffres hexadécimaux. Une trame "
+           "dont la somme est fausse est ignorée sans réponse.",
+           "Fin de trame : <font face='Mono'>\\n</font> (un <font face='Mono'>\\r</font> éventuel est ignoré). "
+           "Longueur maximale : 64 caractères ; au-delà, la trame est abandonnée.")
+    h += [P("Exemple : %s — la somme de contrôle %s est le OU exclusif des caractères de "
+            "<font face='Mono'>AX,512,498,511,0,0</font>." % (
+                "<font face='Mono'>%s</font>" % trame("AX,512,498,511,0,0"), trame("AX,512,498,511,0,0")[-2:]))]
+    h += [H2("4.3 Messages de la Leonardo vers l'instrument")]
+    h += T([["Trame", "Quand", "Contenu"],
+            ["<font face='Mono'>HI,fw,proto</font>", "Au démarrage et en réponse à HI",
+             "Version du firmware et version du protocole (1)"],
+            ["<font face='Mono'>AX,x,rx,y,z,b</font>", "25 fois par seconde",
+             "Axes envoyés au PC (0 à 1023) et boutons (bit 0 = largage)"],
+            ["<font face='Mono'>ST,mode,cal</font>", "2 fois par seconde et à chaque changement",
+             "mode : N = normal, C = calibration ; cal : 1 si une calibration valide est en EEPROM"],
+            ["<font face='Mono'>CL,axe,min,max,brut</font>", "En calibration, 10 fois par seconde par axe",
+             "axe : X, RX, Y, Z ; butées relevées et valeur brute actuelle"],
+            ["<font face='Mono'>PR,nom,valeur</font>", "En réponse à PG ou PS", "Valeur actuelle d'un paramètre"],
+            ["<font face='Mono'>OK,cmd</font> / <font face='Mono'>ER,cmd,code</font>", "En réponse à CC ou PS",
+             "Commande acceptée / refusée (code : 1 inconnue, 2 état incompatible, 3 valeur hors plage)"]],
+           [0.3, 0.28, 0.42])
+    h += [H2("4.4 Messages de l'instrument vers la Leonardo")]
+    h += T([["Trame", "Rôle"],
+            ["<font face='Mono'>HI,fw,proto</font>", "Annonce au démarrage ; la Leonardo répond par son propre HI"],
+            ["<font face='Mono'>CC,CAL</font>", "Entrer en calibration (relevé des butées)"],
+            ["<font face='Mono'>CC,SAV</font>", "Enregistrer la calibration en EEPROM et revenir au mode normal"],
+            ["<font face='Mono'>CC,ANN</font>", "Annuler la calibration en cours (l'ancienne est conservée)"],
+            ["<font face='Mono'>CC,CTR</font>", "Recentrer les encodeurs (commandes au neutre)"],
+            ["<font face='Mono'>PG,nom</font>", "Lire un paramètre (réponse PR)"],
+            ["<font face='Mono'>PS,nom,valeur</font>", "Modifier un paramètre (réponse PR, enregistré en EEPROM)"],
+            ["<font face='Mono'>KA</font>", "Présence, 1 fois par seconde si rien d'autre n'est envoyé"]], [0.3, 0.7])
+    h += T([["Paramètre", "Valeurs", "Effet"],
+            ["<font face='Mono'>ZM</font>", "0 à 20", "Zone morte des potentiomètres (points)"],
+            ["<font face='Mono'>INV</font>", "0 à 15", "Inversion des axes, 1 bit par axe (X, RX, Y, Z)"],
+            ["<font face='Mono'>VOL</font>", "0 à 3", "Volume du buzzer (stocké par la Leonardo pour l'instrument)"]],
+           [0.2, 0.2, 0.6])
+    h += [H2("4.5 Exemple d'échange : démarrage puis calibration")]
+    h += schema_sequence()
+    h += [H2("4.6 Règles de fonctionnement")]
+    h += L("<b>Priorité au joystick</b> : la Leonardo lit la liaison série sans jamais attendre (lecture de ce qui "
+           "est arrivé, trame complétée au fil des tours de boucle). L'envoi d'une trame AX prend environ 2 ms à "
+           "115200 bauds et se fait dans le tampon d'émission, sans bloquer la lecture des capteurs.",
+           "<b>Pas de dépendance</b> : instrument absent ou muet, la Leonardo fonctionne à l'identique ; la "
+           "calibration reste possible avec le bouton SW1.",
+           "<b>Perte de liaison</b> : sans trame valide pendant 1 s, l'instrument affiche « LIAISON ? » ; il "
+           "renvoie HI toutes les 2 s jusqu'à la réponse.",
+           "<b>Compatibilité</b> : un récepteur ignore les types de trames inconnus. Toute modification "
+           "incompatible incrémente la version de protocole annoncée dans HI.")
+    h += [H1("5. État d'avancement")]
+    h += T([["Élément", "État"],
+            ["Shield XLR, boîtier, faisceaux", "Conçus, documentés (partie C)"],
+            ["Firmware Leonardo : joystick, calibration", "Fonctionne (à adapter : encodeur Z sur D7/D8)"],
+            ["Câblage de l'instrument", "Terminé, testé le 20/12/2026 (écran, molettes, boutons, buzzer)"],
+            ["Boîtier imprimé de l'instrument", "Version 1, deux cotes à confirmer (partie D, § D7)"],
+            ["Protocole série (chapitre 4)", "Spécifié, à implémenter des deux côtés"],
+            ["Firmware de l'instrument : menus, calibration guidée, vario", "À écrire"]], [0.5, 0.5])
+    return h
+
+
+def doc_complet():
+    global PREFIXE
+    h = [Spacer(1, 25 * mm), P("ptg82 Simu shield", "sous"), Spacer(1, 4 * mm),
+         P("Documentation complète", "titre"), Spacer(1, 4 * mm),
+         P("Fonctionnement · mode d'emploi · fabrication du boîtier et de l'instrument", "sous"),
+         Spacer(1, 10 * mm)]
+    h += I("boitier_ferme.png", 0.75)
+    h += [Spacer(1, 8 * mm),
+          P("Interface des commandes de vol du simulateur de planeur ASK-21<br/>"
+            "Arduino Leonardo + shield XLR · faux instrument RP2040-Zero", "sous"),
+          Spacer(1, 6 * mm), P("Version %s du %s" % (VERSION, DATE), "sous"), PageBreak()]
+    h += [H1("Sommaire")]
+    h += T([["Partie", "Contenu"],
+            ["A. Fonctionnement", "Schéma de principe, calculateur principal (Leonardo), calculateur secondaire "
+             "(instrument), protocole de communication, état d'avancement"],
+            ["B. Mode d'emploi", "Branchement, calibration, réglage du simulateur, dépannage"],
+            ["C. Fabrication du boîtier principal", "Nomenclature, soudure du shield, connecteurs, faisceaux, "
+             "assemblage, firmware"],
+            ["D. Fabrication du faux instrument", "Nomenclature, brochage, câblage, épissures, tests, boîtier imprimé"]],
+           [0.32, 0.68])
+    h += [P("Dans chaque partie, les numéros de section portent la lettre de la partie (B3, C5.2…). Un renvoi "
+            "« § 5.6 » écrit sans lettre désigne une section de la même partie.")]
+    parties = [("A", "Fonctionnement", "Comment ça marche, des capteurs au protocole série", partie_fonctionnement, None),
+               ("B", "Mode d'emploi", "Branchement · calibration · simulateur · dépannage", lambda: doc_manuel(False),
+                "boitier_ouvert_usb.png"),
+               ("C", "Fabrication du boîtier principal", "Shield XLR · Leonardo · faisceaux · boîtier imprimé",
+                lambda: doc_montage(False), "pcb_iso.png"),
+               ("D", "Fabrication du faux instrument", "RP2040-Zero · OLED · molettes · boutons · buzzer",
+                lambda: doc_instrument(False), "rp2040_connecteurs.jpg")]
+    for lettre, titre, sous, f, img in parties:
+        h += page_partie(lettre, titre, sous, img)
+        PREFIXE = lettre
+        try:
+            h += f()
+        finally:
+            PREFIXE = ""
+    construire("ptg82_documentation_complete.pdf", "Documentation complète", h)
 
 
 if __name__ == "__main__":
     doc_montage()
     doc_manuel()
     doc_instrument()
+    doc_complet()

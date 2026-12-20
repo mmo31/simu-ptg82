@@ -161,6 +161,7 @@ Dans le fichier `.ino`, plusieurs paramètres peuvent être ajustés :
 
 - [doc/ptg82_montage_cablage.pdf](doc/ptg82_montage_cablage.pdf) : nomenclature, soudure, connecteurs, câblage des faisceaux, assemblage du boîtier.
 - [doc/ptg82_manuel_utilisation.pdf](doc/ptg82_manuel_utilisation.pdf) : mise en service, calibration, réglage du simulateur, dépannage.
+- [doc/ptg82_documentation_complete.pdf](doc/ptg82_documentation_complete.pdf) : **documentation complète** en un seul PDF : fonctionnement (schéma de principe, Leonardo, instrument, protocole série Leonardo ↔ instrument), mode d'emploi, fabrication du boîtier et de l'instrument.
 - [doc/ptg82_fabrication_instrument.pdf](doc/ptg82_fabrication_instrument.pdf) : fabrication du faux instrument (RP2040-Zero + écran OLED 1,3" I2C), programmes de test dans `instrument/` (test_ecran, test_potars, test_buzzer, test_cablage), boîtier imprimé dans `hardware/instrument/`.
 
 Les PDF sont générés par `doc/src/gen_docs.py` (reportlab).
