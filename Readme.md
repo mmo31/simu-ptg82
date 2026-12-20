@@ -161,8 +161,9 @@ Dans le fichier `.ino`, plusieurs paramètres peuvent être ajustés :
 
 - [doc/ptg82_montage_cablage.pdf](doc/ptg82_montage_cablage.pdf) : nomenclature, soudure, connecteurs, câblage des faisceaux, assemblage du boîtier.
 - [doc/ptg82_manuel_utilisation.pdf](doc/ptg82_manuel_utilisation.pdf) : mise en service, calibration, réglage du simulateur, dépannage.
+- [doc/ptg82_fabrication_instrument.pdf](doc/ptg82_fabrication_instrument.pdf) : fabrication du faux instrument (RP2040-Zero + écran OLED 1,3" I2C), programmes de test dans `instrument/` (test_ecran, test_potars, test_buzzer, test_cablage), boîtier imprimé dans `hardware/instrument/`.
 
-Les deux PDF sont générés par `doc/src/gen_docs.py` (reportlab).
+Les PDF sont générés par `doc/src/gen_docs.py` (reportlab).
 
 ## 🧩 Plan de carte électronique (Shield XLR)
 

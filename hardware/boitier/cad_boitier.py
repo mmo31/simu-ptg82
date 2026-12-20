@@ -81,6 +81,8 @@ MARQUE = "PTG 82"
 # Languette (sous la façade et à ses 2 extrémités) / rainure (dans le fond)
 LANG_L, LANG_H, LANG_BOUT = 1.2, 2.0, 1.5   # largeur, hauteur sous la façade, saillie aux extrémités
 JEU_LANG = 0.15                              # jeu par côté dans la rainure
+RAINURE_PLUS = 0.7     # élargissement de la rainure du fond (18/12/2026), côté intérieur seulement :
+                       # côté extérieur il ne reste que 0,5 mm de paroi
 SW1_XY, D_SW1 = (60.31, 32.55), 10.0               # accès au bouton de calibration (doigt / stylet)
 LED_XY, D_LED = (62.06, 42.8), 3.2
 
@@ -167,18 +169,21 @@ def decoupe_jack():
             .edges("|X").fillet(JACK_R).translate((X0 - 1, JACK_Y, zj)))
 
 
-def languette(jeu=0.0):
+def languette(jeu=0.0, plus=0.0):
     """Languette de la façade (jeu = 0) ou rainure correspondante dans le fond (jeu = JEU_LANG).
     - sous toute la façade en L, centrée dans son épaisseur ;
     - aux 2 extrémités (contre la paroi gauche et la paroi arrière du fond), verticale, ouverte
-      en haut : la façade se glisse par le dessus."""
+      en haut : la façade se glisse par le dessus.
+    plus : élargissement supplémentaire, ajouté uniquement vers l'intérieur du boîtier."""
     zb = Z_FOND + FEUILLURE
     z0, z1 = zb - LANG_H - 2 * jeu, (T + 1 if jeu else T)
     yc, xc, d = Y0 + PAROI / 2, X1 - PAROI / 2, LANG_L / 2 + jeu
-    b = box(X_GAUCHE - LANG_BOUT - 2 * jeu, xc + d, yc - d, yc + d, z0, zb + 0.01)       # bas
-    b = b.union(box(xc - d, xc + d, yc - d, Y_HAUT + LANG_BOUT + 2 * jeu, z0, zb + 0.01))  # droite
-    b = b.union(box(X_GAUCHE - LANG_BOUT - 2 * jeu, X_GAUCHE + 0.01, yc - d, yc + d, z0, z1))  # bout gauche
-    return b.union(box(xc - d, xc + d, Y_HAUT - 0.01, Y_HAUT + LANG_BOUT + 2 * jeu, z0, z1))  # bout arrière
+    ya, yb = yc - d, yc + d + plus          # branche basse : intérieur = +Y
+    xa, xb = xc - d - plus, xc + d          # branche droite : intérieur = -X
+    b = box(X_GAUCHE - LANG_BOUT - 2 * jeu, xb, ya, yb, z0, zb + 0.01)                   # bas
+    b = b.union(box(xa, xb, ya, Y_HAUT + LANG_BOUT + 2 * jeu, z0, zb + 0.01))              # droite
+    b = b.union(box(X_GAUCHE - LANG_BOUT - 2 * jeu, X_GAUCHE + 0.01, ya, yb, z0, z1))      # bout gauche
+    return b.union(box(xa, xb, Y_HAUT - 0.01, Y_HAUT + LANG_BOUT + 2 * jeu, z0, z1))       # bout arrière
 
 
 def fond():
@@ -197,7 +202,7 @@ def fond():
     zc = LEO_BOT + PCB_T + 1.5
     bac = bac.cut(box(X0 - 1, X_GAUCHE + 0.1, USB_Y - USB_L / 2, USB_Y + USB_L / 2, zc - USB_H / 2, zc + USB_H / 2))
     bac = bac.cut(decoupe_jack())
-    bac = bac.cut(languette(JEU_LANG))
+    bac = bac.cut(languette(JEU_LANG, RAINURE_PLUS))
     return bac.cut(gravures_fond())
 
 

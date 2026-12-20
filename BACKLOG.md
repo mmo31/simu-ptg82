@@ -23,7 +23,7 @@
 | D-02 | Genre du connecteur sur le PCB | ✅ Fait | **Femelle sur le PCB, mâle sur les câbles**, pour qu'aucune broche sous tension ne soit exposée. Le README dit l'inverse et sera corrigé (DOC-01). |
 | D-03 | Rôle des encodeurs | ✅ Fait | **Y = palonnier** (centre + 2 butées) et **Z = aérofreins** (course de rentré à sorti, butées, sans centre). Ça conditionne LOG-03, LOG-04 et LOG-05. |
 | D-04 | XLR de réserve | ✅ Fait | **2 XLR de réserve**, avec 2 signaux chacun : J7 (A2 + A4) et J8 (A3 + A5). Chacun accepte un potentiomètre et/ou un bouton. |
-| D-05 | Faux instrument (écran + bouton de calibration) | ✅ Fait | **Instrument « intelligent »** : écran rond avec son propre microcontrôleur (type Waveshare RP2040-LCD-1.28), relié par liaison série sur **XLR 5** (J6) : 1 GND, 2 +5V, 3 TX, 4 RX, 5 BTN_CAL. |
+| D-05 | Faux instrument (écran + bouton de calibration) | ✅ Fait | **Instrument « intelligent »** : écran avec son propre microcontrôleur (RP2040-Zero), relié par liaison série sur **XLR 5** (J6) : 1 GND, 2 +5V, 3 TX, 4 RX, 5 BTN_CAL. Écran : OLED 1,3" I2C depuis le 20/12/2026 (cf. ECR-01). |
 | D-06 | Logiciel de CAO | ✅ Fait | **KiCad 9.** Claude génère le schéma, le placement, les contrôles et les fichiers de fabrication ; tu traces les pistes avec guidage. |
 | D-07 | Format de la carte | ✅ Fait | **Shield empilé** sur la Leonardo, agrandi pour accueillir des **trous de fixation au boîtier** (vis M3 dans les coins + près des XLR). |
 | D-08 | Broches de l'encodeur Z | ✅ Fait | Déplacé sur **D7 (A, à interruption) et D8 (B)**, pour libérer `Serial1` (D0/D1) au profit du faux instrument. |
@@ -157,7 +157,7 @@ Avec KiCad, le plugin **« Fabrication Toolkit »** (gestionnaire de plugins) pr
 |---|---|---|---|
 | Fiche XLR 5 **mâle** pour câble | 6 (+ 2 pour les réserves) | Neutrik NC5MXX ou équivalent | ✅ Déjà en possession |
 | Câble blindé 4 conducteurs + blindage | longueur à mesurer | | ⬜ |
-| **Écran rond avec microcontrôleur intégré** (type Waveshare RP2040-LCD-1.28, GC9A01 240 × 240) | 1 | ≈ 15 €. Vérifier le diamètre réel (≈ 40 mm) : il doit entrer dans une découpe d'instrument de **57 mm** avec une bague imprimée en 3D. Vérifier aussi qu'il accepte 5 V sur son entrée d'alimentation. | ⬜ |
+| **Écran OLED 1,3" I2C 128 × 64** (« 1.3 IIC V2.2 ») + **RP2040-Zero** | 1 + 1 | Remplace l'écran rond GC9A01, perdu (20/12/2026). Entre dans une découpe d'instrument de 57 mm avec un support imprimé. | ✅ En possession |
 | Bouton de calibration en façade (panneau, Ø 12 ou 16 mm) | 1 | à côté de l'écran, câblé sur J6 pin 5 | ⬜ |
 | Gaine thermorétractable, repères de couleur par faisceau | — | | ⬜ |
 
@@ -213,15 +213,16 @@ Avec KiCad, le plugin **« Fabrication Toolkit »** (gestionnaire de plugins) pr
 
 | ID | Tâche | Statut | Détail |
 |---|---|---|---|
-| ECR-01 | Choisir l'écran | ✅ Fait | **Écran rond GC9A01 1,28" en SPI, déjà en possession et testé** (module AliExpress), piloté par un **RP2040-Zero** placé derrière lui : c'est l'« instrument intelligent ». Câblage en ECR-09. |
+| ECR-01 | Choisir l'écran | ✅ Fait | 20/12/2026 : l'écran rond GC9A01 est perdu. Remplacé par un **OLED 1,3" I2C 128 × 64** (« 1.3 IIC V2.2 », AliExpress, 4 broches VCC/GND/SCK/SDA, contrôleur **SH1106 vérifié** au test le 20/12/2026), piloté par un **RP2040-Zero** (lot de 6 reçu, non soudés). Câblage en ECR-09. |
 | ECR-02 | Faisceau du faux instrument (J6, XLR 5) | ✅ Fait | 1 GND, 2 +5V, 3 TX Leonardo → instrument, 4 RX instrument → Leonardo, 5 BTN_CAL. |
 | ECR-03 | Firmware de l'instrument (RP2040, Arduino ou MicroPython) : réception des trames, affichage | ⛔ Bloqué (LOG-16) | La Leonardo n'a plus aucun souci de mémoire : c'est l'instrument qui gère l'affichage. |
-| ECR-04 | Concevoir l'adaptateur imprimé en 3D pour une découpe d'instrument 57 mm (ou 80 mm) | ⬜ À faire | Prévoir le bouton de calibration intégré à la bague ou juste à côté. |
+| ECR-04 | Concevoir le boîtier imprimé en 3D pour une découpe d'instrument 57 mm | 🟡 En cours | 20/12/2026 : **v1** dans `hardware/instrument/` (`cad_instrument.py`, STL/STEP, importée dans Fusion). Trou Ø 57, panneau 3 mm, 4 vis M3 sur carré 47,6 (inserts), tout dans le Ø 57 : écran au centre, potentiomètres haut/bas, boutons gauche/droite ; couvercle arrière (câble F6, buzzer) ; molettes Ø 11. **À mesurer** : corps des potentiomètres (12 × 12 supposés), haut du circuit → haut du verre (5,5 supposés). Bouton de calibration abandonné côté instrument. |
 | ECR-05 | Écran « normal » : position des 4 axes (barres ou aiguilles) | ⬜ À faire | Utile aussi en diagnostic. |
 | ECR-06 | Assistant de calibration guidé à l'écran | ⬜ À faire | 1) « Manche au neutre, palonnier au neutre » → appui. 2) « Débattement complet de tous les axes » → appui. 3) Résumé → appui long pour enregistrer, appui court pour annuler. |
-| ECR-07 | Menu simple au bouton (appui court = suivant, appui long = valider) : inversion d'axe, zone morte, recentrage | ⬜ À faire | |
-| ECR-08 | Mise en veille après inactivité | ⬜ À faire | Le module n'a pas de broche de rétroéclairage : écran noir par logiciel seulement. Une vraie coupure demanderait une petite modification du module. |
-| ECR-09 | Câbler l'instrument : écran « 1.28" TFT VER1.0 » 7 broches → RP2040-Zero (VCC=3V3, GND, SCL=GP10, SDA=GP11, DC=GP8, CS=GP9, RST=GP12 ; pas de broche BLK, rétroéclairage toujours allumé) ; XLR J6 → RP2040-Zero (1=GND, 2=+5V→5V, 3=TX Leonardo→GP1 RX, 4=GP0 TX→RX Leonardo) ; pin 5 = bouton de façade vers GND | ⬜ À faire | Acheter un RP2040-Zero (≈ 4 à 6 €). Aucun changement sur le PCB. |
+| ECR-07 | Menus de l'instrument (calibration guidée, debug, réglages) pilotés par les **commandes du RP2040** : potentiomètre SÉLECTEUR (GP26) pour parcourir, potentiomètre RÉGLAGE (GP27) pour ajuster une valeur, boutons VALIDER (GP15) et RETOUR (GP10). Les commandes passent à la Leonardo par la liaison série (LOG-16) | ⬜ À faire | Décidé le 20/12/2026 : 2 potentiomètres et 2 boutons en stock, câblés sur le RP2040 (et non sur J7/J8, qui restent en réserve). |
+| ECR-08 | Mise en veille après inactivité | ⬜ À faire | OLED : commande d'extinction logicielle (`setPowerSave`), utile aussi contre le marquage de l'écran. |
+| ECR-09 | Câbler l'instrument : écran OLED I2C → RP2040-Zero (VCC=3V3, GND, SDA=GP6, SCK=GP7, bus I2C1 matériel ; ne pas inverser) ; commandes de menu : potentiomètres 3V3/GND, curseurs GP26 et GP27, boutons GP15 et GP10 vers GND ; buzzer piézo passif sur GP5 (100 Ω en série, − à GND) ; 5 connecteurs 3 broches JST XH soudés sous la carte : A = 5V/GND/3V3, B = GP27/GP26/GP15, C = GP0/GP1/GP2, D = GP5/GP6/GP7, E = GP12/GP11/GP10 (GP11, GP12 en réserve) ; XLR J6 → RP2040-Zero (1=GND par la tresse, 2=+5V→5V, 3=TX Leonardo→GP1 RX, 4=GP0 TX→RX Leonardo) ; pin 5 non utilisée côté instrument (fil isolé, porte le 5 V de D5 : jamais sur le RP2040 ; le 20/12/2026, bouton facultatif et idée « GP2 + transistor » abandonnés), calibration par SW1 | ⬜ À faire | Procédure : `doc/ptg82_fabrication_instrument.pdf`. Firmware de test : `instrument/test_ecran/`, `test_potars/`, `test_buzzer/`, `test_cablage/` (.uf2 fournis). 20/12/2026 : écran, potentiomètres, buzzer et boutons testés OK sur la carte. Aucun changement sur le PCB. |
+| ECR-10 | Sons de l'instrument (buzzer piézo passif GP5) : tic à chaque ligne de menu (validé, garder tel quel), bips VALIDER/RETOUR, **son de variomètre** (montée : bips de plus en plus aigus et rapprochés, notes 700 à 1500 Hz qui glissent en douceur ; descente : son discret ou coupé, au choix dans le menu), volume réglable | ⬜ À faire | Ajouté le 20/12/2026. Démo brute : `instrument/test_buzzer/` (son du vario jugé trop dur, à retravailler). Nécessite la vitesse verticale envoyée par le PC (LOG-16). |
 
 ---
 

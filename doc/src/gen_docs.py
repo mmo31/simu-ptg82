@@ -1,7 +1,8 @@
 """
-Génère les deux documents PDF du projet ptg82 Simu shield :
-  doc/ptg82_montage_cablage.pdf       guide de montage, nomenclature, connecteurs et câblage
-  doc/ptg82_manuel_utilisation.pdf    manuel d'utilisation
+Génère les documents PDF du projet ptg82 Simu shield :
+  doc/ptg82_montage_cablage.pdf          guide de montage, nomenclature, connecteurs et câblage
+  doc/ptg82_manuel_utilisation.pdf       manuel d'utilisation
+  doc/ptg82_fabrication_instrument.pdf   fabrication du faux instrument (RP2040-Zero + OLED I2C)
 
 Usage : python doc/src/gen_docs.py   (reportlab requis : pip install reportlab)
 Les images sont dans doc/img/ (rendus KiCad et captures Fusion).
@@ -14,6 +15,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
+from reportlab.graphics.shapes import Circle, Drawing, Line, Rect, String
+import math
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
@@ -22,7 +25,7 @@ from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, Simpl
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOC = os.path.normpath(os.path.join(HERE, ".."))
 IMG = os.path.join(DOC, "img")
-DATE = "17/12/2026"
+DATE = "20/12/2026"
 VERSION = "v1"
 
 # --- Polices (Segoe UI : accents, flèches, Ω, ≈) ---------------------------------
@@ -166,10 +169,58 @@ CONNECTEURS = [
     ("J4", "F4", "AÉROFREINS", "Aérofreins (axe Z)", "D7 — voie A", "D8 — voie B", "—", "Encodeur E38S6G5"),
     ("J5", "F5", "LARGAGE", "Largage (bouton 1)", "D4 — contact", "—", "—", "Fin de course (contact NO)"),
     ("J6", "F6", "INSTRUMENT", "Faux instrument", "D1 — TX Leonardo → instrument (3,3 V)",
-     "D0 — RX instrument → Leonardo", "D5 — bouton de calibration", "RP2040-Zero + écran GC9A01"),
+     "D0 — RX instrument → Leonardo", "D5 — bouton de calibration", "RP2040-Zero + OLED 1,3\" I2C"),
     ("J7", "F7", "RÉSERVE 1", "Réserve", "A2", "A4", "—", "Potentiomètre et/ou bouton"),
     ("J8", "F8", "RÉSERVE 2", "Réserve", "A3", "A5", "—", "Potentiomètre et/ou bouton"),
 ]
+
+
+# --- Schéma des broches d'une fiche XLR 5 ----------------------------------------------
+# Position des 5 contacts relevée sur le modèle Neutrik NC5FAH (arc de rayon ≈ 4,3 mm, ouvert en
+# haut côté levier). Vue de face de l'embase femelle = vue côté soudure de la fiche mâle :
+# broche 1 en haut à droite, puis 2, 3, 4, 5 dans le sens des aiguilles d'une montre.
+ANGLES_COTE_SOUDURE = {1: 10, 2: -40, 3: -90, 4: -140, 5: 170}
+ROLE_BROCHE = {1: "GND + blindage", 2: "+5 V", 3: "signal", 4: "signal", 5: "signal"}
+COUL_BROCHE = {1: "#3A3A3A", 2: "#C62828", 3: "#1F5FA8", 4: "#1F5FA8", 5: "#1F5FA8"}
+
+
+def vue_xlr(titre, sous_titre, miroir, avec_roles, roles=None):
+    """Vue d'une fiche XLR 5 mâle. miroir=False : côté soudure ; True : côté broches (face avant)."""
+    W, H = 235, 245
+    d = Drawing(W, H)
+    cx, cy, R, r = W / 2, 125, 78, 50          # corps, insert ; 1 mm ≈ 11,5 pt
+    d.add(Circle(cx, cy, R, fillColor=colors.HexColor("#D9DDE3"), strokeColor=colors.HexColor("#6B7380"), strokeWidth=1.5))
+    d.add(Circle(cx, cy, r + 8, fillColor=colors.HexColor("#F4F1E8"), strokeColor=colors.HexColor("#8A8170"), strokeWidth=1))
+    # détrompeur / levier en haut
+    d.add(Rect(cx - 9, cy + R - 14, 18, 18, fillColor=colors.HexColor("#6B7380"), strokeColor=None))
+    d.add(String(cx, cy + R + 9, "haut (verrou / détrompeur)", fontName="UI", fontSize=8, textAnchor="middle",
+                 fillColor=colors.HexColor("#4A5A70")))
+    for n, a in ANGLES_COTE_SOUDURE.items():
+        a = 180 - a if miroir else a
+        x, y = cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))
+        d.add(Circle(x, y, 12, fillColor=colors.HexColor(COUL_BROCHE[n]), strokeColor=colors.white, strokeWidth=1.5))
+        d.add(String(x, y - 4.5, str(n), fontName="UI-B", fontSize=13, textAnchor="middle", fillColor=colors.white))
+        if avec_roles:
+            lx, ly = cx + (R + 16) * math.cos(math.radians(a)), cy + (R + 16) * math.sin(math.radians(a))
+            d.add(Line(x + 12 * math.cos(math.radians(a)), y + 12 * math.sin(math.radians(a)),
+                       cx + (R + 4) * math.cos(math.radians(a)), cy + (R + 4) * math.sin(math.radians(a)),
+                       strokeColor=colors.HexColor("#8A93A0"), strokeWidth=0.6))
+            anchor = "start" if math.cos(math.radians(a)) > 0.3 else ("end" if math.cos(math.radians(a)) < -0.3 else "middle")
+            d.add(String(lx, ly - 3, (roles or ROLE_BROCHE)[n], fontName="UI", fontSize=7.5, textAnchor=anchor))
+    # sens de numérotation
+    d.add(String(cx, 14, sous_titre, fontName="UI", fontSize=8, textAnchor="middle", fillColor=colors.HexColor("#4A5A70")))
+    d.add(String(cx, 0, titre, fontName="UI-B", fontSize=9.5, textAnchor="middle", fillColor=BLEU))
+    return d
+
+
+def schema_broches_xlr(roles=None):
+    t = Table([[vue_xlr("Côté soudure (cosses) — pour souder",
+                        "1 → 5 dans le sens des aiguilles d'une montre", False, True, roles),
+                vue_xlr("Côté broches (face avant)",
+                        "1 → 5 dans le sens inverse des aiguilles d'une montre", True, False)]],
+              colWidths=[LARGEUR * 0.55, LARGEUR * 0.45])
+    t.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "BOTTOM")]))
+    return [t, Spacer(1, 8)]
 
 
 # =====================================================================================
@@ -191,7 +242,7 @@ def doc_montage():
             "fiche XLR 5 mâle. Le nom de chaque connecteur est gravé sous l'embase sur le boîtier.")]
     h += T([["Élément", "Rôle"],
             ["Capteurs (cockpit)", "2 potentiomètres (profondeur, gauchissement), 2 encodeurs (palonnier, aérofreins), "
-             "1 fin de course (largage), faux instrument, 2 entrées de réserve"],
+             "1 fin de course (largage), faux instrument (avec ses commandes de menu), 2 entrées de réserve"],
             ["Faisceaux F1 à F8", "1 câble blindé 4 conducteurs par capteur, fiche XLR 5 mâle côté boîtier"],
             ["Shield XLR", "Embases J1 à J8, résistances série 220 Ω, protection ESD, polyfuse 300 mA, SW1, LED D1"],
             ["Arduino Leonardo", "Lit les capteurs et les envoie au PC en USB (HID joystick)"],
@@ -238,7 +289,8 @@ def doc_montage():
             ["Potentiomètre 10 kΩ linéaire", "2", "Profondeur, gauchissement"],
             ["Encodeur incrémental E38S6G5 (sortie NPN collecteur ouvert, 5 à 24 V)", "2", "Palonnier, aérofreins"],
             ["Fin de course d'imprimante 3D (contact NO)", "1", "Largage, actionné en butée de la commande"],
-            ["Écran rond 1,28\" GC9A01 (SPI, 7 broches) + RP2040-Zero", "1 + 1", "Faux instrument"],
+            ["Écran OLED 1,3\" I2C 128 × 64 (4 broches) + RP2040-Zero", "1 + 1", "Faux instrument, voir le document de fabrication"],
+            ["Potentiomètre linéaire (B10K) + bouton poussoir NO", "2 + 2", "Commandes de menu de l'instrument, câblées sur le RP2040"],
             ["Bouton poussoir de panneau Ø 12 ou 16 mm, contact NO", "1", "Calibration, à côté de l'instrument"],
             ["Gaine thermorétractable, repères de couleur", "—", "1 couleur par faisceau"]],
            [0.55, 0.1, 0.35])
@@ -312,10 +364,29 @@ def doc_montage():
            "<b>Blindage relié à la broche 1 côté boîtier uniquement</b>. Côté capteur, le couper et l'isoler à la "
            "gaine : le relier aux deux bouts créerait une boucle de masse.",
            "Repérer chaque câble aux deux extrémités (F1…F8) avec une gaine de couleur.",
-           "Noter les couleurs de fils réellement utilisées dans le tableau 5.7 et le garder avec le boîtier.",
+           "Noter les couleurs de fils réellement utilisées dans le tableau 5.8 et le garder avec le boîtier.",
            "Après fabrication, tester chaque faisceau broche par broche à l'ohmmètre (continuité et absence de "
            "court-circuit entre broches voisines).")
-    h += [H2("5.2 F1 profondeur et F2 gauchissement — potentiomètres 10 kΩ")]
+    h += [H2("5.2 Numérotation des broches d'une fiche XLR 5 mâle")]
+    h += [P("Les 5 cosses sont disposées en arc de cercle, ouvert vers le <b>haut</b> (côté verrou et rainure "
+            "du détrompeur). Pour souder, on regarde la fiche <b>côté cosses</b> : la <b>broche 1 est en haut à "
+            "droite</b>, puis 2, 3 (en bas, au centre), 4, et la <b>broche 5 en haut à gauche</b>, dans le sens des "
+            "aiguilles d'une montre. Vue côté broches, l'ordre est inversé (miroir).")]
+    h += schema_broches_xlr()
+    h += T([["Broche", "Rôle (tous les faisceaux)", "Fil à souder"],
+            ["1", "GND (masse)", "Fil de masse + tresse de blindage du câble"],
+            ["2", "+5 V", "Alimentation du capteur"],
+            ["3, 4, 5", "Signaux", "Selon le faisceau : voir les tableaux 5.3 à 5.7"]], [0.15, 0.35, 0.5])
+    h += attention(["Les numéros 1 à 5 sont moulés sur l'isolant de la fiche Neutrik NC5MXX, à côté de chaque "
+                    "cosse : <b>les lire avant de souder</b>. Ils font foi en cas de doute sur le schéma.",
+                    "Enfiler le capot, le manchon et le serre-câble sur le câble <b>avant</b> de souder."],
+                   titre="Avant de souder")
+    h += astuce(["Étamer d'abord les 5 cosses et les extrémités des fils (dénudées sur 3 à 4 mm).",
+                 "Souder dans l'ordre <b>3, 4, 2, 5, 1</b> : on commence par la cosse du bas et on finit par celles "
+                 "du haut, les plus accessibles. Le blindage, torsadé avec le fil de masse, va en dernier sur la 1.",
+                 "Couvrir chaque cosse d'une gaine thermorétractable de 2 à 3 mm, puis contrôler à l'ohmmètre "
+                 "l'absence de contact entre cosses voisines."], titre="Méthode de soudure")
+    h += [H2("5.3 F1 profondeur et F2 gauchissement — potentiomètres 10 kΩ")]
     h += T([["Broche XLR", "Potentiomètre", "Arduino"],
             ["1", "Extrémité « mini »", "GND"],
             ["2", "Extrémité « maxi »", "+5 V"],
@@ -323,7 +394,7 @@ def doc_montage():
             ["4, 5", "non connectées", "—"]], [0.2, 0.45, 0.35])
     h += astuce("Si l'axe varie à l'envers, inverser les deux extrémités (broches 1 et 2) côté potentiomètre, "
                 "ou inverser l'axe dans le simulateur.")
-    h += [H2("5.3 F3 palonnier et F4 aérofreins — encodeurs E38S6G5")]
+    h += [H2("5.4 F3 palonnier et F4 aérofreins — encodeurs E38S6G5")]
     h += T([["Broche XLR", "Fil encodeur (couleurs usuelles, à vérifier sur l'étiquette)", "Arduino"],
             ["1", "Noir (0 V) + blindage du câble", "GND"],
             ["2", "Rouge (VCC 5 à 24 V)", "+5 V"],
@@ -334,7 +405,7 @@ def doc_montage():
            "internes de la Leonardo suffisent.",
            "Si l'axe tourne à l'envers, permuter A et B (broches 3 et 4).",
            "Lire l'étiquette pour connaître la résolution réelle (PPR). Le firmware suppose 200 PPR.")
-    h += [H2("5.4 F5 largage — fin de course")]
+    h += [H2("5.5 F5 largage — fin de course")]
     h += T([["Broche XLR", "Fin de course", "Arduino"],
             ["1", "Commun (COM / C)", "GND"],
             ["3", "Contact normalement ouvert (NO)", "D4"],
@@ -342,24 +413,28 @@ def doc_montage():
     h += [P("Le contact se ferme quand la commande de largage arrive en butée : le PC voit le <b>bouton 1</b> enfoncé. "
             "Avec un module 3 fils (VCC, GND, SIG), vérifier que la sortie SIG passe bien à 0 V quand le levier est "
             "actionné ; sinon, utiliser directement le micro-rupteur (COM + NO).")]
-    h += [H2("5.5 F6 faux instrument — RP2040-Zero + écran GC9A01")]
+    h += [H2("5.6 F6 faux instrument — RP2040-Zero + écran OLED I2C")]
     h += T([["Broche XLR J6", "Signal", "Côté instrument"],
-            ["1", "GND", "GND du RP2040-Zero, broche commune du bouton de panneau"],
+            ["1", "GND (tresse du câble, reliée aux deux bouts sur ce faisceau)", "GND du RP2040-Zero"],
             ["2", "+5 V", "Broche 5V du RP2040-Zero (son régulateur fournit le 3,3 V)"],
             ["3", "TX Leonardo (D1), 3,3 V", "GP1 (RX du RP2040)"],
             ["4", "RX Leonardo (D0)", "GP0 (TX du RP2040)"],
-            ["5", "Bouton de calibration (D5)", "Bouton de panneau, l'autre borne à GND"]], [0.17, 0.33, 0.5])
-    h += [P("Câblage écran → RP2040-Zero (fils Dupont, pas de PCB) :")]
-    h += T([["Écran « 1.28\" TFT »", "VCC", "GND", "SCL", "SDA", "DC", "CS", "RST"],
-            ["RP2040-Zero", "3V3", "GND", "GP10", "GP11", "GP8", "GP9", "GP12"]],
-           [0.2] + [0.8 / 7] * 7)
-    h += [P("L'écran n'a pas de broche de rétroéclairage : il reste allumé tant qu'il est alimenté.")]
-    h += [H2("5.6 F7 et F8 — réserves")]
+            ["5", "Bouton de calibration (D5)", "Non utilisé côté instrument : fil isolé (calibration par SW1)"]], [0.17, 0.33, 0.5])
+    h += [P("Câblage écran OLED 1,3\" I2C (« 1.3 IIC V2.2 ») → RP2040-Zero, fils soudés :")]
+    h += T([["Écran", "VCC", "GND", "SCK", "SDA"],
+            ["RP2040-Zero", "3V3 (pas 5V)", "GND", "GP7", "GP6"]], [0.2] + [0.2] * 4)
+    h += [P("L'instrument porte aussi ses propres <b>commandes de menu</b> : 2 potentiomètres (SÉLECTEUR sur GP26, "
+            "RÉGLAGE sur GP27, alimentés en 3,3 V) et 2 boutons (VALIDER sur GP15, RETOUR sur GP10), raccordés par "
+            "5 connecteurs 3 broches soudés sous le RP2040.")]
+    h += [P("Détails, contrôles et firmware de test : <b>document « Fabrication du faux instrument »</b> "
+            "(<font face='Mono'>doc/ptg82_fabrication_instrument.pdf</font>).")]
+    h += [H2("5.7 F7 et F8 — réserves")]
     h += [P("Deux signaux par connecteur, reliés à des entrées analogiques de la Leonardo (utilisables aussi en "
             "entrées logiques) : J7 broche 3 = A2, broche 4 = A4 ; J8 broche 3 = A3, broche 4 = A5. On peut y "
             "câbler un potentiomètre (comme F1 : extrémités sur 1 et 2, curseur sur 3 ou 4) ou un bouton entre "
-            "la broche 3 ou 4 et la broche 1. <b>Il faut ajouter leur lecture dans le firmware.</b>")]
-    h += [H2("5.7 Relevé des couleurs de fils (à remplir)")]
+            "la broche 3 ou 4 et la broche 1. <b>Il faut ajouter leur lecture dans le firmware.</b> Les commandes "
+            "de menu (potentiomètres et boutons) sont sur l'instrument, pas ici.")]
+    h += [H2("5.8 Relevé des couleurs de fils (à remplir)")]
     h += T([["Faisceau", "Broche 1", "Broche 2", "Broche 3", "Broche 4", "Broche 5", "Longueur"]] +
            [["F%d" % i, "", "", "", "", "", ""] for i in range(1, 9)], [0.16] + [0.14] * 6)
     h += [PageBreak()]
@@ -505,8 +580,9 @@ def doc_manuel():
             "minimes (potentiomètres : 2 points sur 1023).")]
 
     h += [H1("5. Faux instrument")]
-    h += [P("L'écran rond, piloté par son propre microcontrôleur, est relié par le faisceau F6. Il affichera la "
-            "position des axes et guidera la calibration. <b>Fonction en cours de développement</b> : en attendant, "
+    h += [P("L'écran, piloté par son propre microcontrôleur, est relié par le faisceau F6. Il affichera la "
+            "position des axes et guidera la calibration ; on naviguera dans ses menus avec ses deux molettes "
+            "(SÉLECTEUR, RÉGLAGE) et ses deux boutons (VALIDER, RETOUR). <b>Fonction en cours de développement</b> : en attendant, "
             "le boîtier fonctionne normalement sans l'instrument branché.")]
 
     h += [H1("6. Dépannage")]
@@ -545,6 +621,611 @@ def doc_manuel():
     construire("ptg82_manuel_utilisation.pdf", "Manuel d'utilisation", h)
 
 
+# =====================================================================================
+# Document 3 : fabrication de l'instrument (RP2040-Zero + OLED 1,3" I2C)
+# =====================================================================================
+# Brochage du RP2040-Zero, vu de dessus (composants visibles), USB-C en haut
+RP_GAUCHE = ["5V", "GND", "3V3", "GP29", "GP28", "GP27", "GP26", "GP15", "GP14"]
+RP_DROITE = ["GP0", "GP1", "GP2", "GP3", "GP4", "GP5", "GP6", "GP7", "GP8"]
+C_5V, C_GND, C_3V3, C_SER, C_I2C, C_CMD = "#C62828", "#3A3A3A", "#E07B00", "#1F5FA8", "#2E8B57", "#7B3FA0"
+RP_BAS = ["GP13", "GP12", "GP11", "GP10", "GP9"]        # pastilles du bas, de gauche à droite
+# Connecteurs 3 broches soudés sous la carte : (rangée, index de la 1re broche, lettre, nom)
+RP_CONNECTEURS = [("G", 0, "A", "ALIM"), ("G", 5, "B", "COMMANDES"), ("D", 0, "C", "SÉRIE"),
+                  ("D", 5, "D", "ÉCRAN"), ("B", 1, "E", "BOUTONS")]
+RP_LIENS = {  # broche -> (texte, couleur)
+    "5V": ("XLR broche 2 (+5 V)", C_5V),
+    "GND": ("épissure GND : tresse, écran, commandes", C_GND),
+    "3V3": ("épissure 3V3 : écran, potentiomètres", C_3V3),
+    "GP26": ("curseur potentiomètre SÉLECTEUR", C_CMD),
+    "GP27": ("curseur potentiomètre RÉGLAGE", C_CMD),
+    "GP15": ("bouton VALIDER", C_CMD),
+    "GP10": ("bouton RETOUR", C_CMD),
+    "GP5": ("buzzer + (100 Ω)", C_CMD),
+    "GP0": ("XLR 4 (TX → RX Leonardo)", C_SER),
+    "GP1": ("XLR 3 (RX ← TX Leonardo)", C_SER),
+    "GP6": ("écran SDA", C_I2C),
+    "GP7": ("écran SCK", C_I2C),
+}
+
+
+def schema_rp2040():
+    W, H = LARGEUR, 345
+    d = Drawing(W, H)
+    bx, bw, top, pas = W / 2 - 90, 230, 292, 22
+    y_bas = top - 8 * pas - 34                       # rangée des pastilles GP13..GP9
+    d.add(Rect(bx, y_bas - 12, bw, top + 18 - (y_bas - 12), rx=6, ry=6, fillColor=colors.HexColor("#1E1E24"),
+               strokeColor=None))
+    d.add(Rect(bx + bw / 2 - 17, top + 8, 34, 18, rx=4, ry=4, fillColor=colors.HexColor("#B8BEC6"),
+               strokeColor=colors.HexColor("#6B7380")))
+    d.add(String(bx + bw / 2, top + 30, "USB-C", fontName="UI-B", fontSize=8, textAnchor="middle"))
+    d.add(String(bx + bw / 2, top - 3 * pas - 3, "RP2040-Zero", fontName="UI-B", fontSize=9, textAnchor="middle",
+                 fillColor=colors.white))
+    d.add(String(bx + bw / 2, top - 3 * pas - 14, "vu de dessus", fontName="UI", fontSize=7, textAnchor="middle",
+                 fillColor=colors.HexColor("#C9D1DB")))
+    jaune = colors.HexColor("#FFD36B")
+    xb = [bx + bw / 2 + (k - 2) * pas for k in range(5)]
+
+    def cadre(x0, y0, w, h, texte, xt, yt):
+        d.add(Rect(x0, y0, w, h, rx=4, ry=4, fillColor=colors.HexColor("#2C2C36"),
+                   strokeColor=colors.HexColor("#F2F2F2"), strokeWidth=1))
+        d.add(Rect(xt - 27, yt - 3.5, 54, 12, rx=3, ry=3, fillColor=jaune, strokeColor=None))
+        d.add(String(xt, yt, texte, fontName="UI-B", fontSize=6.5, textAnchor="middle", fillColor=colors.HexColor("#1E1E24")))
+
+    for rangee, i0, lettre, nom in RP_CONNECTEURS:
+        if rangee == "B":
+            x0 = xb[i0] - 9
+            cadre(x0, y_bas - 9, 2 * pas + 18, 18, lettre + " · " + nom, x0 + pas + 9, y_bas + 13)
+        else:
+            px = bx + 10 if rangee == "G" else bx + bw - 10
+            x0 = px - 9 if rangee == "G" else px - 40
+            y0 = top - (i0 + 2) * pas - 9
+            xt = x0 + 49 + 33 if rangee == "G" else x0 - 33
+            cadre(x0, y0, 49, 2 * pas + 18, lettre + " · " + nom, xt, y0 + pas + 6)
+    for cote, noms in ((-1, RP_GAUCHE), (1, RP_DROITE)):
+        px = bx + 10 if cote < 0 else bx + bw - 10
+        for i, n in enumerate(noms):
+            y = top - i * pas
+            lien = RP_LIENS.get(n)
+            coul = colors.HexColor(lien[1]) if lien else colors.HexColor("#8A8F98")
+            d.add(Circle(px, y, 5.5, fillColor=colors.HexColor("#D4AF37"), strokeColor=None))
+            d.add(Circle(px, y, 2.2, fillColor=colors.HexColor("#1E1E24"), strokeColor=None))
+            d.add(String(px - cote * 10, y - 3, n, fontName="UI-B" if lien else "UI", fontSize=7.5,
+                         textAnchor="start" if cote < 0 else "end",
+                         fillColor=colors.white if lien else colors.HexColor("#9AA0AA")))
+            if lien:
+                x_bord = bx if cote < 0 else bx + bw
+                x_fin = x_bord + cote * 26
+                d.add(Line(px + cote * 5.5, y, x_fin, y, strokeColor=coul, strokeWidth=2.2))
+                d.add(String(x_fin + cote * 4, y - 3.2, lien[0], fontName="UI-B", fontSize=8.5,
+                             textAnchor="end" if cote < 0 else "start", fillColor=coul))
+    for x, n in zip(xb, RP_BAS):
+        lien = RP_LIENS.get(n)
+        d.add(Circle(x, y_bas, 5.5, fillColor=colors.HexColor("#D4AF37"), strokeColor=None))
+        d.add(Circle(x, y_bas, 2.2, fillColor=colors.HexColor("#1E1E24"), strokeColor=None))
+        d.add(String(x, y_bas - 22, n[2:], fontName="UI-B" if lien else "UI", fontSize=7, textAnchor="middle",
+                     fillColor=colors.HexColor(lien[1]) if lien else colors.HexColor("#8A8F98")))
+        if lien:
+            coul = colors.HexColor(lien[1])
+            d.add(Line(x, y_bas - 26, x, y_bas - 34, strokeColor=coul, strokeWidth=2.2))
+            d.add(Line(x, y_bas - 34, bx + bw + 26, y_bas - 34, strokeColor=coul, strokeWidth=2.2))
+            d.add(String(bx + bw + 30, y_bas - 37.2, lien[0] + " (" + n + ")", fontName="UI-B", fontSize=8.5,
+                         fillColor=coul))
+    d.add(String(W / 2, 2, "Cadres A à E : connecteurs 3 broches soudés sous la carte (E sur les pastilles du bas : "
+                 "GP12, GP11, GP10). Broches grises : libres.", fontName="UI", fontSize=7.5, textAnchor="middle",
+                 fillColor=colors.HexColor("#4A5A70")))
+    return [d, Spacer(1, 6)]
+
+
+def schema_oled():
+    W, H = LARGEUR, 150
+    d = Drawing(W, H)
+    x, y, w, h = 40, 18, 120, 114
+    d.add(Rect(x, y, w, h, rx=3, ry=3, fillColor=colors.HexColor("#1F4E9A"), strokeColor=None))
+    d.add(Rect(x + 8, y + 22, w - 16, 58, fillColor=colors.HexColor("#0B0B0F"), strokeColor=None))
+    d.add(String(x + w / 2, y + 47, "OLED 1,3\" 128 × 64", fontName="UI", fontSize=7.5, textAnchor="middle",
+                 fillColor=colors.HexColor("#7FD3FF")))
+    d.add(String(x + w / 2, y + 8, "1.3 IIC V2.2", fontName="UI", fontSize=7, textAnchor="middle",
+                 fillColor=colors.white))
+    noms = [("VCC", "RP2040 3V3 (pas 5V)", C_3V3), ("GND", "RP2040 GND", C_GND),
+            ("SCK", "RP2040 GP7", C_I2C), ("SDA", "RP2040 GP6", C_I2C)]
+    for k, (n, cible, c) in enumerate(noms):
+        px = x + 30 + k * 20
+        d.add(Circle(px, y + h - 10, 5, fillColor=colors.HexColor("#D4AF37"), strokeColor=None))
+        d.add(String(px, y + h - 26, n, fontName="UI-B", fontSize=7, textAnchor="middle", fillColor=colors.white))
+        ty = y + h - 4 - k * 26
+        d.add(Line(x + w + 10, ty, x + w + 36, ty, strokeColor=colors.HexColor(c), strokeWidth=2.2))
+        d.add(String(x + w + 40, ty - 3.2, "%s  →  %s" % (n, cible), fontName="UI-B", fontSize=9, fillColor=colors.HexColor(c)))
+    d.add(String(x + w + 10, 6, "Ordre des broches à vérifier sur la sérigraphie : certains modules commencent par GND.",
+                 fontName="UI", fontSize=8, fillColor=colors.HexColor("#4A5A70")))
+    return [d, Spacer(1, 6)]
+
+
+def schema_commandes():
+    """Commandes de menu : 2 potentiomètres entre les bus 3V3 et GND, 2 boutons vers GND."""
+    W, H = LARGEUR, 205
+    d = Drawing(W, H)
+    orange, noir, violet = (colors.HexColor(c) for c in (C_3V3, C_GND, C_CMD))
+    ybus3, ygnd = 175, 30
+    d.add(Line(30, ybus3, W - 20, ybus3, strokeColor=orange, strokeWidth=2.5))
+    d.add(Line(30, ygnd, W - 20, ygnd, strokeColor=noir, strokeWidth=2.5))
+    d.add(String(30, ybus3 + 6, "épissure 3V3, connecteur A (pas le 5V)", fontName="UI-B", fontSize=8.5, fillColor=orange))
+    d.add(String(30, ygnd - 14, "épissure GND, connecteur A", fontName="UI-B", fontSize=8.5, fillColor=noir))
+    for x, nom, gp in ((70, "SÉLECTEUR", "GP26"), (250, "RÉGLAGE", "GP27")):
+        d.add(Line(x, ybus3, x, 135, strokeColor=orange, strokeWidth=2))
+        d.add(Line(x, 75, x, ygnd, strokeColor=noir, strokeWidth=2))
+        d.add(Rect(x - 8, 75, 16, 60, fillColor=colors.HexColor("#E8EAED"), strokeColor=noir, strokeWidth=1.2))
+        d.add(Line(x + 10, 105, x + 45, 105, strokeColor=violet, strokeWidth=2))
+        d.add(Line(x + 10, 105, x + 16, 109, strokeColor=violet, strokeWidth=2))
+        d.add(Line(x + 10, 105, x + 16, 101, strokeColor=violet, strokeWidth=2))
+        d.add(String(x + 48, 108, "curseur → " + gp, fontName="UI-B", fontSize=8.5, fillColor=violet))
+        d.add(String(x + 48, 96, "potentiomètre " + nom, fontName="UI", fontSize=8))
+        d.add(String(x - 12, 140, "maxi", fontName="UI", fontSize=7, textAnchor="end", fillColor=orange))
+        d.add(String(x - 12, 64, "mini", fontName="UI", fontSize=7, textAnchor="end"))
+    for x, nom, gp in ((380, "VALIDER", "GP15"), (458, "RETOUR", "GP10")):
+        d.add(Line(x, ygnd, x, 62, strokeColor=noir, strokeWidth=2))
+        d.add(Circle(x, 65, 3, fillColor=colors.white, strokeColor=noir, strokeWidth=1.2))
+        d.add(Circle(x, 90, 3, fillColor=colors.white, strokeColor=noir, strokeWidth=1.2))
+        d.add(Line(x - 12, 74, x - 12, 82, strokeColor=noir, strokeWidth=1.5))
+        d.add(Line(x - 12, 78, x - 4, 78, strokeColor=noir, strokeWidth=1.5))
+        d.add(Line(x, 93, x, 130, strokeColor=violet, strokeWidth=2))
+        d.add(String(x, 136, gp, fontName="UI-B", fontSize=8.5, textAnchor="middle", fillColor=violet))
+        d.add(String(x, 148, "bouton " + nom, fontName="UI", fontSize=8, textAnchor="middle"))
+    d.add(String(W - 20, 4, "Boutons : résistance de rappel interne du RP2040, appuyé = 0. Rien à relier au 3V3.",
+                 fontName="UI", fontSize=7.5, textAnchor="end", fillColor=colors.HexColor("#4A5A70")))
+    return [d, Spacer(1, 6)]
+
+
+def schema_3v3():
+    """Tout ce qui se branche sur le 3V3 du RP2040, et ce qui ne doit jamais y aller."""
+    W, H = LARGEUR, 215
+    d = Drawing(W, H)
+    orange, rouge, gris = colors.HexColor(C_3V3), colors.HexColor("#C62828"), colors.HexColor("#4A5A70")
+    # source
+    d.add(Rect(10, 105, 120, 46, rx=5, ry=5, fillColor=colors.HexColor("#1E1E24"), strokeColor=None))
+    d.add(String(70, 133, "Connecteur A (ALIM)", fontName="UI-B", fontSize=8.5, textAnchor="middle", fillColor=colors.white))
+    d.add(String(70, 116, "contact 3V3", fontName="UI-B", fontSize=9, textAnchor="middle", fillColor=orange))
+    d.add(Circle(130, 128, 5, fillColor=colors.HexColor("#D4AF37"), strokeColor=None))
+    # tronc + dérivations
+    xj = 205
+    d.add(Line(135, 128, xj, 128, strokeColor=orange, strokeWidth=3))
+    d.add(String((135 + xj) / 2, 134, "1 seul fil", fontName="UI-B", fontSize=8.5, textAnchor="middle", fillColor=orange))
+    d.add(String(xj + 8, 118, "épissure", fontName="UI", fontSize=7.5, fillColor=gris))
+    cibles = [(190, "Écran OLED", "broche VCC"), (128, "Potentiomètre SÉLECTEUR", "patte « maxi » (extrémité)"),
+              (66, "Potentiomètre RÉGLAGE", "patte « maxi » (extrémité)")]
+    d.add(Line(xj, 66, xj, 190, strokeColor=orange, strokeWidth=3))
+    d.add(Circle(xj, 128, 4, fillColor=orange, strokeColor=None))
+    for y, nom, broche in cibles:
+        d.add(Line(xj, y, 280, y, strokeColor=orange, strokeWidth=3))
+        d.add(Circle(xj, y, 3.5, fillColor=orange, strokeColor=None))
+        d.add(Rect(280, y - 17, 200, 34, rx=4, ry=4, fillColor=colors.HexColor("#FFF4E0"), strokeColor=orange, strokeWidth=1.2))
+        d.add(String(290, y + 3, nom, fontName="UI-B", fontSize=9))
+        d.add(String(290, y - 10, broche, fontName="UI", fontSize=8, fillColor=gris))
+    # interdits
+    d.add(Rect(10, 8, W - 20, 30, rx=4, ry=4, fillColor=colors.HexColor("#FDECEA"), strokeColor=rouge, strokeWidth=1))
+    d.add(String(20, 26, "Jamais sur le 3V3 :", fontName="UI-B", fontSize=8.5, fillColor=rouge))
+    d.add(String(20, 14, "le 5V et la broche 2 du XLR · les boutons · les curseurs (pattes du milieu) · la patte « mini » "
+                 "(elle va au GND) · le GND", fontName="UI", fontSize=8, fillColor=rouge))
+    return [d, Spacer(1, 6)]
+
+
+def _epissure(d, y0, h, titre, coul, fils, note=None):
+    """Une épissure « queue de cochon » : tous les fils arrivent du même côté, torsadés, soudés, sous gaine."""
+    gris = colors.HexColor("#4A5A70")
+    d.add(Rect(4, y0, LARGEUR - 8, h, rx=5, ry=5, fillColor=colors.HexColor("#F7F9FC"),
+               strokeColor=colors.HexColor("#C9D3E0"), strokeWidth=0.8))
+    d.add(String(14, y0 + h - 15, titre, fontName="UI-B", fontSize=9.5, fillColor=coul))
+    n = len(fils)
+    xs, yc = 330, y0 + (h - 18) / 2
+    pas = (h - 50) / max(n - 1, 1)
+    for i, (nom, detail, c, epais) in enumerate(fils):
+        y = y0 + h - 32 - i * pas
+        cw = colors.HexColor(c)
+        yy = yc + (i - (n - 1) / 2) * 2.2
+        d.add(Line(222, y, 268, y, strokeColor=cw, strokeWidth=epais))
+        d.add(Line(268, y, xs - 18, yy, strokeColor=cw, strokeWidth=epais))
+        d.add(Line(xs - 18, yy, xs, yy, strokeColor=cw, strokeWidth=epais))
+        d.add(Circle(222, y, 2.2, fillColor=cw, strokeColor=None))
+        d.add(String(216, y + 0.5, nom, fontName="UI-B", fontSize=8, textAnchor="end",
+                     fillColor=colors.HexColor("#1E1E24")))
+        if detail:
+            d.add(String(216, y - 8.5, detail, fontName="UI", fontSize=6.8, textAnchor="end", fillColor=gris))
+    # âmes torsadées et soudées, puis gaine
+    d.add(Rect(xs, yc - 7, 26, 14, rx=2, ry=2, fillColor=colors.HexColor("#C0C4CA"), strokeColor=None))
+    for k in range(6):
+        d.add(Line(xs + 2 + 4 * k, yc - 6, xs + 6 + 4 * k, yc + 6, strokeColor=colors.HexColor("#8A8F98"), strokeWidth=1))
+    d.add(Rect(xs - 10, yc - 11, 50, 22, rx=6, ry=6, fillColor=None, strokeColor=coul, strokeWidth=1.6,
+               strokeDashArray=[3, 2]))
+    d.add(String(xs + 15, yc + 15, "gaine thermo", fontName="UI", fontSize=6.8, textAnchor="middle", fillColor=gris))
+    d.add(String(xs + 15, yc - 21, "âmes torsadées + soudure", fontName="UI", fontSize=6.8, textAnchor="middle",
+                 fillColor=gris))
+    if note:
+        for k, ligne in enumerate(note):
+            d.add(String(392, yc + 10 - k * 10, ligne, fontName="UI", fontSize=7, fillColor=gris))
+
+
+def schema_epissures():
+    """Détail des épissures 3V3 et GND (connecteur A)."""
+    O, N, T, V = C_3V3, "#1E1E24", "#8A8F98", C_CMD
+    hs = [118, 136, 162]
+    H = sum(hs) + 2 * 8
+    d = Drawing(LARGEUR, H)
+    y = H - hs[0]
+    _epissure(d, y, hs[0], "Épissure 3V3 (fils orange) — 4 fils", colors.HexColor(O), [
+        ("fiche A · contact 3V3", "fil d'arrivée, 5 à 8 cm", O, 2.6),
+        ("écran OLED · VCC", None, O, 1.6),
+        ("pot. SÉLECTEUR · patte maxi", None, O, 1.6),
+        ("pot. RÉGLAGE · patte maxi", None, O, 1.6)],
+        ["Seuls ces 4 fils.", "Jamais de 5V ni de GND", "dans cette épissure."])
+    y -= 8 + hs[1]
+    _epissure(d, y, hs[1], "Épissure GND-1 (côté câble F6) — 4 fils", colors.HexColor(N), [
+        ("fiche A · contact GND", "fil d'arrivée, 5 à 8 cm", N, 2.6),
+        ("tresse du câble F6", "broche XLR 1, sous gaine noire", T, 2.6),
+        ("écran OLED · GND", None, N, 1.6),
+        ("fil relais → épissure GND-2", "10 à 20 cm, vers le panneau", N, 2.0)],
+        ["La tresse est grosse :", "la torsader avec les", "autres âmes avant", "de souder."])
+    y -= 8 + hs[2]
+    _epissure(d, y, hs[2], "Épissure GND-2 (près des commandes) — 6 fils", colors.HexColor(N), [
+        ("fil relais ← épissure GND-1", None, N, 2.0),
+        ("pot. SÉLECTEUR · patte mini", None, N, 1.6),
+        ("pot. RÉGLAGE · patte mini", None, N, 1.6),
+        ("bouton VALIDER · une cosse", "l'autre cosse → B·GP15", N, 1.6),
+        ("bouton RETOUR · une cosse", "l'autre cosse → E·GP10", N, 1.6),
+        ("buzzer · patte courte (−)", "patte longue (+) → 100 Ω → D·GP5", N, 1.6)],
+        ["Deux épissures de 5-6", "plutôt qu'une de 8 :", "plus fine, plus facile", "à gainer."])
+    return [d, Spacer(1, 6)]
+
+
+def schema_faire_epissure():
+    """Les 4 gestes d'une épissure."""
+    W, H = LARGEUR, 92
+    d = Drawing(W, H)
+    gris, cu = colors.HexColor("#4A5A70"), colors.HexColor("#C0C4CA")
+    titres = ["1. Enfiler la gaine, dénuder 8 mm", "2. Aligner et torsader", "3. Souder, couper à 6 mm",
+              "4. Gaine sur la soudure, chauffer"]
+    lw = W / 4
+    for k, t in enumerate(titres):
+        x0 = k * lw + 6
+        d.add(Rect(x0, 4, lw - 12, H - 8, rx=4, ry=4, fillColor=colors.HexColor("#F7F9FC"),
+                   strokeColor=colors.HexColor("#C9D3E0"), strokeWidth=0.8))
+        d.add(String(x0 + (lw - 12) / 2, H - 18, t, fontName="UI-B", fontSize=6.8, textAnchor="middle"))
+        yc, xe = 42, x0 + lw - 40
+        for i in range(3):
+            yy = yc + (i - 1) * (7 if k == 0 else 2.5)
+            d.add(Line(x0 + 8, yc + (i - 1) * 9, xe - 26, yy, strokeColor=colors.HexColor(["#E07B00", "#E07B00", "#E07B00"][i]),
+                       strokeWidth=2.2))
+            if k == 0:
+                d.add(Line(xe - 26, yy, xe, yy, strokeColor=cu, strokeWidth=1.2))
+        if k == 0:
+            d.add(Rect(x0 + 14, yc - 14, 22, 28, rx=4, ry=4, fillColor=None, strokeColor=gris, strokeWidth=1.2,
+                       strokeDashArray=[3, 2]))
+        else:
+            ln = 26 if k == 1 else 16
+            d.add(Rect(xe - 26, yc - 4, ln, 8, rx=2, ry=2,
+                       fillColor=cu if k == 1 else colors.HexColor("#9DA3AB"), strokeColor=None))
+            for j in range(int(ln / 4)):
+                d.add(Line(xe - 25 + 4 * j, yc - 4, xe - 22 + 4 * j, yc + 4, strokeColor=gris, strokeWidth=0.8))
+            if k == 3:
+                d.add(Rect(xe - 34, yc - 8, 30, 16, rx=5, ry=5, fillColor=colors.HexColor("#3A3A44"), strokeColor=None))
+        d.add(String(x0 + (lw - 12) / 2, 10, ["gaine en attente, âmes étamées", "les âmes côte à côte", "étain qui pénètre",
+                     "elle couvre le bout"][k], fontName="UI", fontSize=6.3, textAnchor="middle", fillColor=gris))
+    return [d, Spacer(1, 4)]
+
+
+def doc_instrument():
+    h = [Spacer(1, 30 * mm), P("ptg82 Simu shield", "sous"), Spacer(1, 4 * mm),
+         P("Fabrication du faux instrument", "titre"), Spacer(1, 4 * mm),
+         P("RP2040-Zero · écran OLED 1,3\" I2C · molettes et boutons de menu · faisceau F6", "sous"),
+         Spacer(1, 10 * mm)]
+    h += schema_rp2040()
+    h += [Spacer(1, 8 * mm), P("Version %s du %s" % (VERSION, DATE), "sous"), PageBreak()]
+
+    # ---------------------------------------------------------------- 1
+    h += [H1("1. Principe")]
+    h += [P("Le faux instrument est un petit écran piloté par son propre microcontrôleur, un <b>RP2040-Zero</b>. "
+            "Il est relié au boîtier par le faisceau <b>F6</b> (embase J6, gravure INSTRUMENT), qui transporte "
+            "l'alimentation et une liaison série dans les deux sens :")]
+    h += T([["Broche XLR J6", "Signal", "Côté instrument"],
+            ["1", "GND", "GND du RP2040-Zero et de l'écran"],
+            ["2", "+5 V (protégé par le polyfuse du shield)", "5V du RP2040-Zero (son régulateur fournit le 3,3 V)"],
+            ["3", "TX Leonardo (D1), ramené à 3,3 V par le shield", "GP1 = RX du RP2040"],
+            ["4", "RX Leonardo (D0)", "GP0 = TX du RP2040"],
+            ["5", "Bouton de calibration (D5 de la Leonardo, tirée à 5 V)", "<b>Non utilisé</b> : fil isolé, "
+             "jamais relié au RP2040"]], [0.15, 0.4, 0.45])
+    h += [P("L'écran est un module OLED monochrome 1,3\" de 128 × 64 pixels, marqué « 1.3 IIC V2.2 », à "
+            "4 broches (VCC, GND, SCK, SDA) sur bus I2C. Il remplace l'écran rond GC9A01 prévu à l'origine : "
+            "le PCB et le brochage de J6 ne changent pas.")]
+    h += [P("L'instrument a ses propres <b>commandes de menu</b>, câblées sur le RP2040 : deux potentiomètres "
+            "utilisés comme molettes (<b>SÉLECTEUR</b> pour parcourir une liste, <b>RÉGLAGE</b> pour ajuster une "
+            "valeur) et deux boutons (<b>VALIDER</b>, <b>RETOUR</b>). Ils serviront à la calibration guidée à "
+            "l'écran, au menu de debug et aux réglages ; le RP2040 transmet les choix à la Leonardo par la liaison "
+            "série. Ces commandes ne sont pas vues par le simulateur.")]
+    h += attention(["Le firmware définitif de l'instrument (affichage des axes, assistant de calibration) "
+                    "<b>n'existe pas encore</b> (BACKLOG LOG-16 et ECR-03). Ce document couvre la fabrication et "
+                    "un <b>firmware de test du câblage</b>, fourni dans <font face='Mono'>instrument/test_cablage/</font>."],
+                   "Où en est-on")
+
+    # ---------------------------------------------------------------- 2
+    h += [H1("2. Nomenclature")]
+    h += T([["Pièce", "Qté", "Remarque"],
+            ["RP2040-Zero (Waveshare ou compatible), USB-C, flash 2 Mo, livré non soudé", "1", "Lot de 6 reçu : 5 de rechange"],
+            ["Module OLED 1,3\" I2C 128 × 64 « 1.3 IIC V2.2 » (contrôleur SH1106, vérifié)", "1", "En possession"],
+            ["Fiche XLR 5 mâle Neutrik NC5MXX", "1", "Côté boîtier, se branche sur J6"],
+            ["Câble blindé 4 × 0,34 mm² + tresse (Sommer Binary 434)", "longueur utile", "Les 4 fils + la tresse = 5 conducteurs"],
+            ["Potentiomètre linéaire 10 kΩ (marquage B10K ; 5 à 50 kΩ convient) + bouton de molette", "2", "SÉLECTEUR et RÉGLAGE (en stock)"],
+            ["Bouton poussoir, contact NO (momentané)", "2", "VALIDER et RETOUR (en stock)"],
+            ["Buzzer piézo <b>passif</b> (Ø 12 mm environ) + résistance 100 Ω", "1", "Bips de menu, son du vario (GP5)"],
+            ["Fil souple 0,14 à 0,25 mm² (5 couleurs : orange, noir, violet, vert, jaune)", "≈ 1,5 m", "Écran et commandes → RP2040, ≤ 20 cm chacun"],
+            ["Connecteur 3 broches type JST XH (embase soudée + fiche + contacts à sertir)", "5", "A à E, soudés sous le RP2040"],
+            ["Gaine thermorétractable Ø 1,5 / 3 / 6 mm", "—", "Isoler chaque soudure et chaque épissure"],
+            ["Collier ou serre-câble imprimé", "1", "Ne jamais laisser le câble tirer sur les soudures"],
+            ["Câble USB-C ↔ PC (données)", "1", "Programmation uniquement"]], [0.62, 0.12, 0.26])
+    h += [P("Outillage : fer à souder à panne fine (≈ 330 °C), étain 0,5 à 0,8 mm avec flux, pince à dénuder, "
+            "multimètre, ruban adhésif Kapton ou gaine large pour isoler le dessous des cartes.")]
+
+    # ---------------------------------------------------------------- 3
+    h += [KeepTogether([H1("3. Repérer les broches"), H2("3.1 RP2040-Zero"),
+                        P("Carte vue de dessus (composants visibles), USB-C en haut. Les noms des broches sont "
+                          "sérigraphiés sur la carte : <b>vérifier chaque broche sur la sérigraphie avant de "
+                          "souder</b>. Tout passe par <b>5 connecteurs 3 broches</b> (type JST XH) soudés sous la carte : "
+                          "<b>A</b> = 5V, GND, 3V3 ; <b>B</b> = GP27, GP26, GP15 ; <b>C</b> = GP0, GP1, GP2 ; "
+                          "<b>D</b> = GP5, GP6, GP7 ; <b>E</b> = GP12, GP11, GP10 (pastilles du bas). Les autres "
+                          "broches restent libres.")]
+                       + schema_rp2040())]
+    h += I("rp2040_connecteurs.jpg", 0.62, "Les 5 connecteurs 3 broches. À gauche, vu de dessus : broches soudées sur 5V-GND-3V3, "
+           "27-26-15, 0-1-2, 5-6-7 et 12-11-10. À droite, vu de dessous : les connecteurs.")
+    h += [H2("3.2 Écran OLED")]
+    h += schema_oled()
+    h += attention(["<b>Alimenter l'écran en 3,3 V (broche 3V3), jamais en 5 V.</b> Le module porte les "
+                    "résistances de rappel du bus I2C, reliées à son VCC : en 5 V, SDA et SCK monteraient à 5 V, "
+                    "ce que le RP2040 ne supporte pas.",
+                    "Le RP2040 fonctionne en 3,3 V et <b>aucune de ses broches GPIO n'accepte le 5 V</b>. "
+                    "C'est pour cela que la broche 5 du XLR (tirée à 5 V par la Leonardo) n'est pas reliée au RP2040.",
+                    "Les potentiomètres s'alimentent aussi en <b>3V3</b> : branchés en 5 V, leur curseur enverrait "
+                    "jusqu'à 5 V sur GP26 / GP27."],
+                   "Tensions")
+    h += [H2("3.3 Commandes de menu")]
+    h += schema_commandes()
+    h += T([["Commande", "Patte / cosse", "Vers (connecteur · contact)"],
+            ["Potentiomètre SÉLECTEUR", "maxi / curseur (milieu) / mini", "A·3V3 / <b>B·GP26</b> / A·GND"],
+            ["Potentiomètre RÉGLAGE", "maxi / curseur (milieu) / mini", "A·3V3 / <b>B·GP27</b> / A·GND"],
+            ["Bouton VALIDER", "cosse 1 / cosse 2", "<b>B·GP15</b> / A·GND"],
+            ["Bouton RETOUR", "cosse 1 / cosse 2", "<b>E·GP10</b> / A·GND"],
+            ["Buzzer piézo passif", "patte longue (+) / patte courte (−)", "100 Ω → <b>D·GP5</b> / A·GND"]],
+           [0.27, 0.35, 0.38])
+    h += [P("Si une molette tourne à l'envers, inverser ses pattes maxi et mini (ou le corriger plus tard dans le "
+            "firmware). Le connecteur B n'a que 3 contacts : le bouton RETOUR passe par le connecteur E "
+            "(GP10), qui garde GP11 et GP12 en réserve pour d'autres boutons.")]
+    h += [KeepTogether([H2("3.4 Tout ce qui se branche sur le 3V3")] + schema_3v3() + [
+        P("Le contact 3V3 du connecteur A reçoit <b>un seul fil</b>, qui se divise par une épissure (fils "
+          "torsadés, soudés, gaine thermorétractable) vers <b>exactement 3 destinations</b>. Consommation totale "
+          "≈ 20 mA (écran) + 2 × 0,3 mA (potentiomètres), très en dessous de ce que fournit le régulateur du "
+          "RP2040-Zero. Le 3V3 est produit par la carte à partir du 5V : il n'arrive par aucun autre fil.")])]
+    h += [P("Les deux autres contacts du connecteur A fonctionnent de la même façon :")]
+    h += T([["Contact du connecteur A", "Un seul fil, qui se divise vers…"],
+            ["5V", "le conducteur de la broche XLR 2 du câble F6 (et rien d'autre)"],
+            ["GND", "la tresse du câble F6 (broche XLR 1), le GND de l'écran, la patte « mini » des 2 potentiomètres, "
+             "une cosse de VALIDER, une cosse de RETOUR et la patte − du buzzer "
+             "(soit 7 destinations : l'épissure se fait en deux fois, voir § 3.5)"],
+            ["3V3", "le VCC de l'écran, la patte « maxi » des 2 potentiomètres"]], [0.25, 0.75])
+    h += [KeepTogether([H2("3.5 Détail des épissures 3V3 et GND")] + [
+        P("Une <b>épissure</b> réunit plusieurs fils en un point : on les fait tous arriver <b>du même côté</b>, on "
+          "torsade leurs âmes ensemble, on soude, puis on recouvre d'une gaine thermorétractable (« queue de "
+          "cochon »). Il y en a trois : une pour le 3V3, deux pour le GND (une seule à 9 fils serait trop grosse).")]
+        + schema_epissures())]
+    h += [KeepTogether([P("<b>Faire une épissure</b> (fils 0,14 à 0,25 mm², gaine Ø 3 mm, ou Ø 6 mm pour GND-1 "
+                          "à cause de la tresse) :")] + schema_faire_epissure() + [
+        P("Tirer doucement sur chaque fil après soudure : aucun ne doit sortir. Contrôler à l'ohmmètre que "
+          "chaque extrémité de l'épissure 3V3 est à ≈ 0 Ω du contact 3V3 de la fiche A, et qu'il n'y a aucune "
+          "continuité entre l'épissure 3V3 et les épissures GND.")])]
+
+    # ---------------------------------------------------------------- 4
+    h += [H1("4. Câblage complet")]
+    h += T([["De", "Vers (RP2040-Zero)", "Couleur conseillée"],
+            ["Écran VCC", "3V3", "orange"],
+            ["Écran GND", "GND", "noir"],
+            ["Écran SCK (horloge I2C)", "GP7", "vert"],
+            ["Écran SDA (données I2C)", "GP6", "jaune ou vert clair"],
+            ["Câble F6, conducteur de la broche XLR 2 (+5 V)", "5V", "rouge"],
+            ["Câble F6, tresse = broche XLR 1 (GND)", "GND", "tresse sous gaine noire"],
+            ["Câble F6, conducteur de la broche XLR 3 (TX Leonardo)", "GP1", "selon le câble"],
+            ["Câble F6, conducteur de la broche XLR 4 (RX Leonardo)", "GP0", "selon le câble"],
+            ["Câble F6, conducteur de la broche XLR 5", "rien : couper au ras de la gaine et isoler",
+             "selon le câble"],
+            ["Potentiomètres SÉLECTEUR et RÉGLAGE, patte maxi", "3V3", "orange"],
+            ["Potentiomètres, patte mini", "GND", "noir"],
+            ["Potentiomètre SÉLECTEUR, curseur", "GP26", "violet"],
+            ["Potentiomètre RÉGLAGE, curseur", "GP27", "violet"],
+            ["Bouton VALIDER / bouton RETOUR", "B·GP15 / E·GP10", "violet"],
+            ["Boutons VALIDER et RETOUR, autre cosse", "GND", "noir"],
+            ["Buzzer, patte longue (+), par une résistance de 100 Ω", "GP5", "violet"],
+            ["Buzzer, patte courte (−)", "GND", "noir"]], [0.45, 0.32, 0.23])
+    h += [P("La liaison série se croise : la broche qui <b>émet</b> d'un côté va sur celle qui <b>reçoit</b> de "
+            "l'autre (TX Leonardo → GP1 = RX ; GP0 = TX → RX Leonardo).")]
+    h += astuce(["Le câble Binary 434 n'a que 4 fils : <b>la tresse sert de fil de masse</b> (broche 1), aux deux "
+                 "bouts. Sur ce faisceau, la règle générale « blindage relié côté boîtier uniquement » ne "
+                 "s'applique donc pas : la tresse est soudée sur la broche 1 de la fiche XLR <b>et</b> sur le GND "
+                 "du RP2040.",
+                 "Noter dans le tableau des couleurs du guide de montage (§ 5.8) quel fil va sur quelle broche."],
+                "Câble à 4 fils + tresse")
+
+    # ---------------------------------------------------------------- 5
+    h += [H1("5. Fabrication pas à pas")]
+    h += [H2("5.1 Numérotation des broches XLR")]
+    h += [P("Le faisceau F6 porte une <b>fiche XLR 5 mâle</b> (NC5MXX) côté boîtier, qui se branche sur "
+            "l'<b>embase femelle J6</b>. Pour souder, on regarde la fiche mâle <b>côté cosses</b>, verrou en haut : "
+            "broche 1 en haut à droite, puis 2, 3 (en bas au centre), 4 et 5 (en haut à gauche) dans le sens des "
+            "aiguilles d'une montre. Vue côté broches, l'ordre est inversé.")]
+    h += schema_broches_xlr({1: "GND (tresse)", 2: "+5 V → 5V", 3: "TX Leo → GP1", 4: "GP0 → RX Leo", 5: "non utilisé (isolé)"})
+    h += T([["Broche", "Fil du câble", "Côté instrument"],
+            ["1", "Tresse (blindage) torsadée", "épissure GND (connecteur A)"],
+            ["2", "Fil n° 1 (rouge conseillé)", "5V (connecteur A)"],
+            ["3", "Fil n° 2", "GP1 (connecteur C)"],
+            ["4", "Fil n° 3", "GP0 (connecteur C)"],
+            ["5", "Fil n° 4", "Non utilisé : isoler le fil"]], [0.12, 0.38, 0.5])
+    h += astuce(["L'<b>embase femelle J6</b> du boîtier, vue de face, a la même disposition que la fiche mâle vue "
+                 "côté cosses (broche 1 en haut à droite) : les deux se font face au branchement.",
+                 "Les numéros moulés sur l'isolant de la NC5MXX, à côté des cosses, font foi : les vérifier "
+                 "avant de souder."], "Mâle et femelle")
+    h += [H2("5.2 Préparer le câble F6")]
+    h += N("Couper le câble à la longueur voulue (du boîtier jusqu'à l'emplacement de l'instrument, plus 20 cm).",
+           "<b>Côté boîtier</b> : souder la fiche XLR 5 mâle NC5MXX selon le tableau du § 5.1 "
+           "(méthode de soudure détaillée dans le guide de montage, § 5.2). Enfiler capot et manchon <b>avant</b> de souder.",
+           "<b>Côté instrument</b> : dénuder la gaine sur 4 cm, torsader la tresse en un seul brin et l'isoler "
+           "avec une gaine thermorétractable noire en laissant 5 mm nus au bout. Dénuder chaque fil sur 3 mm et "
+           "l'étamer.",
+           "Contrôler à l'ohmmètre que chaque fil arrive sur la bonne broche de la fiche XLR, et qu'aucun fil "
+           "n'est en contact avec un autre ni avec la tresse.")
+    h += [H2("5.3 Préparer les fiches des connecteurs")]
+    h += N("Les 5 embases 3 broches (A à E) sont soudées sous le RP2040-Zero. Chaque fiche reçoit 3 contacts "
+           "sertis : dénuder les fils sur 2 mm, sertir (pince à sertir JST, ou à défaut pince fine + une goutte "
+           "d'étain), puis enfoncer le contact dans la fiche jusqu'au clic.",
+           "Repérer chaque fiche (A à E) au feutre et noter, sur la photo ou le schéma du § 3.1, quel contact "
+           "correspond à quelle broche : l'ordre des contacts dans la fiche suit l'ordre des broches de la carte.",
+           "<b>Fiche A (ALIM)</b> : 3 fils courts (5 à 8 cm) qui se terminent chacun par une épissure (§ 3.5). "
+           "<b>Fiche B (COMMANDES)</b> : GP27 → curseur du RÉGLAGE, GP26 → curseur du SÉLECTEUR, GP15 → VALIDER. "
+           "<b>Fiche C (SÉRIE)</b> : GP0 → broche XLR 4, GP1 → broche XLR 3, GP2 libre (contact absent). "
+           "<b>Fiche D (ÉCRAN)</b> : GP5 → buzzer (+, par 100 Ω), GP6 → écran SDA, GP7 → écran SCK. "
+           "Attention au décalage : vérifier sur la sérigraphie que le fil SDA arrive bien sur 6 et le SCK sur 7. "
+           "<b>Fiche E (BOUTONS)</b> : GP10 → RETOUR ; GP11 et GP12 libres (réserve).")
+    h += [H2("5.4 Raccorder le câble F6")]
+    h += N("Les conducteurs des broches XLR 3 et 4 vont dans la fiche C (GP1 et GP0). Le conducteur de la broche "
+           "XLR 2 et la tresse vont aux épissures 5V et GND de la fiche A.",
+           "Fil de la broche XLR 5 : <b>non utilisé</b>. Le couper au ras de la gaine et l'isoler : il porte le "
+           "5 V de la Leonardo et ne doit jamais toucher le RP2040.",
+           "Bloquer le câble avec un collier ou un serre-câble près de la carte : <b>le câble ne doit jamais tirer "
+           "sur les connecteurs</b>.")
+    h += [H2("5.5 Câbler l'écran et les commandes")]
+    h += N("Monter les deux potentiomètres, les deux boutons et l'écran sur leur panneau avant de câbler (perçages : "
+           "voir § 7). Souder les fils sur les pattes et cosses, gainer chaque cosse.",
+           "<b>Écran</b> : VCC → épissure 3V3, GND → épissure GND, SDA → fiche D·GP6, SCK → fiche D·GP7. <b>Ne pas inverser</b> : l'I2C matériel du RP2040 "
+           "impose SDA sur GP6 et SCK sur GP7 (le logiciel test_ecran allume sa LED en orange si c'est inversé).",
+           "<b>Potentiomètres</b> : patte maxi → épissure 3V3, patte mini → épissure GND, curseur → fiche B "
+           "(SÉLECTEUR sur GP26, RÉGLAGE sur GP27).",
+           "<b>Boutons</b> : une cosse → épissure GND ; l'autre → fiche B·GP15 (VALIDER) ou fiche E·GP10 (RETOUR).",
+           "<b>Buzzer</b> (piézo <b>passif</b> : dessous ouvert, on voit un petit circuit) : patte longue (+) → "
+           "résistance 100 Ω → fiche D·GP5 ; patte courte (−) → épissure GND. Tester avec "
+           "<font face='Mono'>instrument/test_buzzer/test_buzzer.uf2</font> (tic du menu, son de vario).",
+           "Faire les épissures (§ 3.5) en dernier, une fois toutes les longueurs ajustées. Repérer au feutre quel "
+           "potentiomètre est le SÉLECTEUR.")
+    h += [H2("5.6 Contrôles avant la première mise sous tension")]
+    h += T([["Mesure (multimètre, rien de branché)", "Résultat attendu"],
+            ["Entre 5V et GND du RP2040", "Pas de court-circuit (quelques kΩ au moins)"],
+            ["Entre 3V3 et GND du RP2040", "Pas de court-circuit (≈ 5 kΩ : les deux potentiomètres en parallèle)"],
+            ["Broche 2 de la fiche XLR ↔ 5V du RP2040", "≈ 0 Ω"],
+            ["Broche 1 de la fiche XLR ↔ GND du RP2040 et GND de l'écran", "≈ 0 Ω"],
+            ["Broche 3 ↔ GP1, broche 4 ↔ GP0", "≈ 0 Ω"],
+            ["GP26 ↔ GND en tournant le SÉLECTEUR (idem GP27 / RÉGLAGE)", "varie de ≈ 0 à ≈ 10 kΩ"],
+            ["GP15 ↔ GND (idem GP10), bouton relâché puis appuyé", "circuit ouvert, puis ≈ 0 Ω"],
+            ["Broche 3 ↔ broche 4, et chaque fil ↔ tresse", "circuit ouvert"]], [0.6, 0.4])
+    h += [PageBreak()]
+
+    # ---------------------------------------------------------------- 6
+    h += [H1("6. Programmation et test")]
+    h += attention("Pendant la programmation, <b>débrancher la fiche XLR de J6</b>. La broche 5V du RP2040-Zero est "
+                   "reliée au 5 V de son port USB-C : avec les deux branchés, l'alimentation USB du PC et celle du "
+                   "boîtier se retrouveraient reliées entre elles. Par précaution, jamais les deux en même temps.", "Un seul câble à la fois")
+    h += [H2("6.1 Méthode simple : glisser le fichier .uf2")]
+    h += N("Maintenir le bouton <b>BOOT</b> du RP2040-Zero enfoncé et brancher le câble USB-C au PC, puis "
+           "relâcher BOOT. Un lecteur nommé <b>RPI-RP2</b> apparaît dans l'explorateur Windows.",
+           "Copier dessus <font face='Mono'>instrument/test_cablage/test_cablage_sh1106.uf2</font>. La carte "
+           "redémarre seule et le lecteur disparaît.",
+           "L'écran de ce projet a un contrôleur <b>SH1106</b> (vérifié le 20/12/2026). Le fichier "
+           "<font face='Mono'>test_cablage_ssd1306.uf2</font> ne sert que si on monte un autre modèle d'écran "
+           "(image décalée de 2 pixels ou bande parasite à droite).",
+           "Pour tester l'écran seul, avant de câbler les commandes : <font face='Mono'>instrument/test_ecran/"
+           "test_ecran.uf2</font>. LED de la carte verte = écran trouvé (mire affichée), rouge = aucun écran sur "
+           "GP6/GP7.")
+    h += [H2("6.2 Avec Arduino IDE (pour modifier le programme)")]
+    h += N("Fichier → Préférences → URL de gestionnaire de cartes supplémentaires : ajouter "
+           "<font face='Mono'>https://github.com/earlephilhower/arduino-pico/releases/download/global/"
+           "package_rp2040_index.json</font>",
+           "Gestionnaire de cartes : installer <b>Raspberry Pi Pico/RP2040/RP2350</b> (Earle F. Philhower). "
+           "Gestionnaire de bibliothèques : installer <b>U8g2</b> (olikraus).",
+           "Ouvrir <font face='Mono'>instrument/test_cablage/test_cablage.ino</font>, carte <b>Waveshare RP2040 "
+           "Zero</b>, puis Téléverser. La première fois, brancher la carte en maintenant BOOT (port « UF2 Board »).",
+           "Pour un écran SSD1306 : décommenter <font face='Mono'>#define CONTROLEUR_SSD1306</font> en haut du "
+           "programme.")
+    h += [H2("6.3 Ce que doit afficher l'écran")]
+    h += [code("PTG 82  TEST          [■]\n------------------------\nI2C 3C TX42 RX0\nSEL 2048 [#####     ]\nREG  512 [#         ]\nVALIDER [ ]  RETOUR [■]\n-")]
+    h += L("<b>I2C 3C</b> : adresse de l'écran (3D sur certains modules, détectée automatiquement).",
+           "<b>TX</b> augmente de 2 par seconde : le RP2040 envoie « PING n » sur GP0. <b>RX</b> : octets reçus "
+           "sur GP1 ; la dernière ligne montre le dernier message reçu.",
+           "<b>SEL</b> et <b>REG</b> : position des molettes SÉLECTEUR et RÉGLAGE, de 0 à 4095, avec une barre. "
+           "Chaque molette doit aller d'un bout à l'autre de façon régulière.",
+           "<b>VALIDER</b> / <b>RETOUR</b> : la case se remplit quand le bouton est appuyé.",
+           "Le petit carré en haut à droite clignote : le programme tourne.")
+    h += [P("Si l'écran reste noir, brancher la carte en USB et ouvrir le moniteur série (115200 bauds) : le "
+            "programme y écrit « ecran I2C : trouve » ou « ABSENT » toutes les 500 ms.")]
+    h += [H2("6.4 Tester la liaison série sans la Leonardo")]
+    h += N("Fiche XLR débranchée, carte alimentée par l'USB-C.",
+           "Relier momentanément <b>GP0 et GP1</b> par un fil (ou les broches 3 et 4 de la fiche XLR, puisqu'elles "
+           "y sont reliées).",
+           "<b>RX</b> doit augmenter et la ligne du dessous afficher « PING n » : émission et réception "
+           "fonctionnent. Retirer le fil.")
+    h += [H2("6.5 Branché sur le boîtier")]
+    h += N("Débrancher l'USB-C du RP2040. Brancher la fiche F6 sur <b>J6</b> (gravure INSTRUMENT), puis l'USB du "
+           "boîtier : l'écran s'allume, alimenté par le boîtier.",
+           "Le firmware actuel de la Leonardo n'utilise pas encore la liaison série ni le bouton D5 : <b>RX reste "
+           "à 0</b>, c'est normal. Ces fonctions viendront avec le firmware LOG-16 / LOG-07.",
+           "La calibration se lance depuis le boîtier (bouton SW1 du shield).")
+
+    # ---------------------------------------------------------------- 7
+    h += [H1("7. Montage mécanique")]
+    h += [P("L'instrument se monte dans un trou de <b>Ø 57 mm</b> (format 2¼\") d'un panneau de 3 mm, fixé par "
+            "<b>4 vis M3</b> aux coins d'un carré de <b>47,6 mm</b>. Aucun autre perçage du panneau : écran, "
+            "molettes et boutons sont tous dans le rond de 57. Le boîtier imprimé est décrit dans "
+            "<font face='Mono'>hardware/instrument/</font> (script <font face='Mono'>cad_instrument.py</font>, "
+            "fichiers STL et STEP, README).")]
+    h += T([["Pièce", "Rôle", "Impression"],
+            ["Boîtier", "Bouchon Ø 56,3 × 3 mm qui affleure le panneau (fenêtre de l'écran, canons des "
+             "potentiomètres, poussoirs) ; platine 66 × 66 avec 4 inserts M3 côté panneau et 4 côté couvercle ; "
+             "corps creux de 38 mm", "Face avant sur le plateau, supports depuis le plateau sous la platine"],
+            ["Couvercle", "Sortie du câble F6 avec ancrage de collier, logement du buzzer et trous de son",
+             "À plat"],
+            ["Molette (× 2)", "Bouton Ø 11 mm pour l'axe Ø 6 des potentiomètres", "Dessus en bas"]],
+           [0.16, 0.56, 0.28])
+    h += L("<b>Disposition</b> (vue de face) : écran au centre, potentiomètre RÉGLAGE en haut, SÉLECTEUR en "
+           "bas, bouton VALIDER à gauche, RETOUR à droite.",
+           "<b>Écran</b> : verre contre la face, 4 ergots dans les trous du circuit ; chauffer la pointe des ergots "
+           "ou les noyer de colle chaude.",
+           "<b>Potentiomètres</b> : canon M7 à travers la face (3 mm), écrou devant (2,5 mm de filetage libre), "
+           "puis la molette. Le corps reste derrière le panneau.",
+           "<b>Boutons</b> : poussoir à travers la face amincie à 1,5 mm, corps collé à la colle chaude.",
+           "<b>RP2040-Zero</b> : adhésif double face ou colle chaude dans le corps. Isoler le dos des cartes "
+           "(Kapton) ; pour reprogrammer, retirer le couvercle (4 vis) pour accéder à l'USB-C.",
+           "Le câble F6 est bloqué par un collier sur l'ancrage du couvercle, jamais par les connecteurs.",
+           "Jeu de montage : 0,35 mm sur toutes les pièces emboîtées (paramètre JEU du script).")
+    h += attention("Version 1 du boîtier : deux cotes sont encore des hypothèses, à mesurer avant "
+                   "d'imprimer : le corps des potentiomètres vu de face (12 × 12 mm supposés, cote critique) et "
+                   "la distance du bord haut du circuit de l'écran au haut du verre (5,5 mm).", "Boîtier v1")
+
+    # ---------------------------------------------------------------- 8
+    h += [H1("8. Dépannage")]
+    h += T([["Symptôme", "Cause probable", "Que faire"],
+            ["Écran noir, « ABSENT » sur le moniteur série", "VCC/GND inversés, SDA/SCK inversés ou mal soudés",
+             "Vérifier l'ordre des broches sur la sérigraphie du module, puis GP6 = SDA et GP7 = SCK (logiciel test_ecran : LED orange = fils inversés)"],
+            ["Écran noir, « trouve » sur le moniteur série", "Mauvais contrôleur",
+             "Essayer le fichier ssd1306 (ou l'inverse)"],
+            ["Image décalée, bande parasite à droite", "Écran SSD1306 piloté comme un SH1106", "Fichier ssd1306"],
+            ["Pas de lecteur RPI-RP2", "BOOT relâché trop tôt, câble USB de charge seule",
+             "Maintenir BOOT pendant le branchement ; essayer un autre câble"],
+            ["RX reste à 0 avec GP0 relié à GP1", "Soudure GP0 ou GP1", "Revoir les soudures"],
+            ["Rien ne s'allume branché sur le boîtier", "Fiche sur le mauvais connecteur, fil +5 V coupé, "
+             "polyfuse déclenché", "Vérifier J6, contrôler broche 2 ↔ 5V ; voir le dépannage du manuel"],
+            ["La LED verte du boîtier s'éteint à l'insertion de F6", "Court-circuit +5 V / GND dans le faisceau",
+             "Débrancher immédiatement, refaire les contrôles du § 5.6"],
+            ["Molette bloquée à 0 ou à 4095", "Fil du curseur, du 3V3 ou de la masse coupé", "Contrôles du § 5.6"],
+            ["Molette à l'envers", "Pattes maxi et mini inversées", "Les permuter (ou inverser dans le firmware)"],
+            ["Bouton vu toujours appuyé", "Cosse en court-circuit avec la masse, mauvaise cosse", "Contrôles du § 5.6"]],
+           [0.3, 0.32, 0.38])
+    h += [H2("Fichiers")]
+    h += L("<font face='Mono'>instrument/test_cablage/test_cablage.ino</font> : source du programme de test.",
+           "<font face='Mono'>test_cablage_sh1106.uf2</font>, <font face='Mono'>test_cablage_ssd1306.uf2</font> : "
+           "programmes compilés, prêts à copier sur la carte.")
+    construire("ptg82_fabrication_instrument.pdf", "Fabrication de l'instrument", h)
+
+
 if __name__ == "__main__":
     doc_montage()
     doc_manuel()
+    doc_instrument()

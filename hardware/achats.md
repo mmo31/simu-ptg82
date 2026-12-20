@@ -38,7 +38,7 @@ Points à contrôler dans le panier Mouser :
 
 **2. Thomann.fr** : 10 m de **Sommer Binary 434** (≈ 22 €) + gaine thermorétractable. Frais de port à vérifier, une petite commande peut en payer. Les entretoises sont aussi disponibles en dépannage chez Audiophonics (M3 × 20 femelle/femelle, lot de 10 ≈ 1,80 €).
 
-**3. Écran** : ✅ écran rond GC9A01 1,28" **déjà en possession**. À acheter : **1 RP2040-Zero** (Waveshare ou clone, ≈ 4 à 6 €, AliExpress ou Amazon) pour le piloter.
+**3. Écran** : ✅ 20/12/2026 : l'écran rond GC9A01 est perdu, remplacé par un **OLED 1,3" I2C** (« 1.3 IIC V2.2 ») déjà en possession. ✅ **RP2040-Zero reçus** (lot de 6, non soudés). ✅ Buzzer piézo passif (instrument, GP5) : en possession.
 
 ## Paniers proposés (analyse initiale)
 
