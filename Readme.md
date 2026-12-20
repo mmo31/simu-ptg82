@@ -58,26 +58,34 @@ Convention de toutes les fiches XLR : **broche 1 = GND**, **broche 2 = +5 V**, *
 - [hardware/commandes/](hardware/commandes/) : **capteurs des commandes de vol** (mécanique et câblage de chaque axe) — voir son [README](hardware/commandes/README.md).
 
 ### Logiciel
-- [controler/](controler/) : firmware de l'**Arduino Leonardo** (joystick USB).
-  - [controler-with-calibration.ino](controler/controler-with-calibration.ino) : version avec calibration mémorisée en EEPROM.
-  - [controler.ino](controler/controler.ino) : version simple, sans calibration.
-  - [test_liaison_leonardo/](controler/test_liaison_leonardo/) : test de la liaison avec l'instrument.
-  - ⚠️ Ces firmwares lisent encore l'encodeur des aérofreins sur D0/D1 : à passer sur **D7/D8** pour le shield (voir [BACKLOG.md](BACKLOG.md)).
-- [instrument/](instrument/) : programmes du **faux instrument** (RP2040-Zero). Chaque dossier contient le `.ino` et le `.uf2` prêt à copier sur la carte.
-  - [test_ecran](instrument/test_ecran/), [test_potars](instrument/test_potars/), [test_buzzer](instrument/test_buzzer/), [test_cablage](instrument/test_cablage/) : tests du matériel ;
-  - [test_liaison](instrument/test_liaison/) : liaison avec la Leonardo, pages COMMANDES / LIAISON / VERSIONS / DEBUG, calibration guidée, animation de démarrage.
-  - Protocole série commun : [protocole.h](instrument/test_liaison/protocole.h) (décrit dans la partie A de la doc complète).
+**Firmwares définitifs (version 1.0)** — ce sont eux qu'il faut charger :
+
+| Carte | Firmware | Fichier prêt à charger |
+|---|---|---|
+| Arduino Leonardo (boîtier) | [controler/ptg82_boitier/ptg82_boitier.ino](controler/ptg82_boitier/ptg82_boitier.ino) | [ptg82_boitier.hex](controler/ptg82_boitier/ptg82_boitier.hex) |
+| RP2040-Zero (faux instrument) | [instrument/ptg82_instrument/ptg82_instrument.ino](instrument/ptg82_instrument/ptg82_instrument.ino) | [ptg82_instrument.uf2](instrument/ptg82_instrument/ptg82_instrument.uf2) (copier sur la carte en mode BOOT) |
+
+La page VERSIONS de l'instrument affiche « 1.0 » pour les deux. Protocole série commun :
+[protocole.h](controler/ptg82_boitier/protocole.h) (décrit dans la partie A de la doc complète).
+
+Programmes de test (versions « T… ») :
+- [controler/test_liaison_leonardo/](controler/test_liaison_leonardo/) et [instrument/test_liaison/](instrument/test_liaison/) : test de la liaison série (axes Y et Z simulés, pas de joystick) ;
+- [test_ecran](instrument/test_ecran/), [test_potars](instrument/test_potars/), [test_buzzer](instrument/test_buzzer/), [test_cablage](instrument/test_cablage/) : tests du matériel de l'instrument.
+
+Anciennes versions, à ne plus utiliser avec le shield (encodeur des aérofreins sur D0/D1) :
+[controler-with-calibration.ino](controler/controler-with-calibration.ino), [controler.ino](controler/controler.ino).
 
 Bibliothèques Arduino : `Joystick` (MHeironimus, archive fournie dans `controler/`), `Encoder` (Paul Stoffregen), `U8g2` (instrument).
 
-## 🛠️ Calibration (firmware `controler-with-calibration.ino`)
+## 🛠️ Calibration
 
-1. Maintenir le bouton **5 secondes** pour entrer en calibration.
-2. Amener chaque commande d'une butée à l'autre.
-3. Relâcher, puis faire **un appui court** pour enregistrer (EEPROM).
+- **Avec le faux instrument** : page COMMANDES, bouton VALIDER, puis suivre les 5 étapes à l'écran.
+- **Sans instrument** : appui court sur le bouton **SW1** du boîtier (trou du couvercle), amener chaque commande
+  d'une butée à l'autre, remettre palonnier au neutre et aérofreins rentrés, nouvel appui court pour enregistrer.
+  SW1 maintenu 2 s : annule (en calibration) ou recentre les encodeurs.
 
-Avec le faux instrument, la calibration est guidée à l'écran (page COMMANDES). Détails dans le
-[manuel d'utilisation](doc/ptg82_manuel_utilisation.pdf).
+Toujours mettre sous tension **palonnier au neutre et aérofreins rentrés** (les encodeurs partent de 0).
+Détails dans le [manuel d'utilisation](doc/ptg82_manuel_utilisation.pdf).
 
 ## Contact
 

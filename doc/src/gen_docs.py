@@ -566,19 +566,27 @@ def doc_montage(seul=True):
     h += I("boitier_ouvert_usb.png", 0.7, "Côté gauche : passages USB et ALIM de la Leonardo.")
 
     # ---------------------------------------------------------------- 7. Firmware
-    h += [H1("7. Firmware : adaptation obligatoire au shield")]
-    h += [P("Le shield a déplacé l'encodeur des aérofreins de D0/D1 vers <b>D7/D8</b>, pour libérer la liaison "
-            "série de l'instrument. Le firmware actuel (<font face='Mono'>controler/controler-with-calibration.ino</font>) "
-            "lit encore D0/D1 : <b>l'axe Z ne fonctionnera pas</b> tant que ces deux lignes ne sont pas modifiées :")]
-    h += [code("const uint8_t ENC_Z_A = 7;   // était 0\nconst uint8_t ENC_Z_B = 8;   // était 1")]
-    h += [P("Autres évolutions prévues (BACKLOG, phase 5) : calibration par le bouton dédié D5 (LOG-07), butées "
-            "des encodeurs au lieu du retour à 0 (LOG-03), recentrage (LOG-04), lecture des réserves, protocole "
-            "de l'instrument (LOG-16).")]
-    h += [H2("Téléversement")]
+    h += [H1("7. Firmware")]
+    h += [P("Deux firmwares définitifs, version <b>1.0</b>, à charger une fois le matériel monté :")]
+    h += T([["Carte", "Firmware", "Fichier prêt à charger"],
+            ["Arduino Leonardo (boîtier)", "<font face='Mono'>controler/ptg82_boitier/ptg82_boitier.ino</font>",
+             "<font face='Mono'>ptg82_boitier.hex</font>"],
+            ["RP2040-Zero (instrument)", "<font face='Mono'>instrument/ptg82_instrument/ptg82_instrument.ino</font>",
+             "<font face='Mono'>ptg82_instrument.uf2</font>"]], [0.27, 0.48, 0.25])
+    h += [P("Le firmware du boîtier lit les axes (aérofreins sur <b>D7/D8</b>), publie le joystick, gère la "
+            "calibration (bouton SW1 ou instrument) et dialogue avec l'instrument. Les anciens programmes "
+            "(<font face='Mono'>controler-with-calibration.ino</font>, <font face='Mono'>controler.ino</font>) "
+            "lisaient l'encodeur des aérofreins sur D0/D1 : ils ne conviennent pas au shield.")]
+    h += [H2("Téléversement du boîtier")]
     h += N("Arduino IDE, carte « Arduino Leonardo ».",
            "Bibliothèques : <b>Joystick</b> (MHeironimus, zip fourni dans <font face='Mono'>controler/</font>) et "
            "<b>Encoder</b> (Paul Stoffregen, gestionnaire de bibliothèques).",
-           "Brancher l'USB par le passage latéral : inutile d'ouvrir le boîtier.")
+           "Ouvrir <font face='Mono'>ptg82_boitier.ino</font>, brancher l'USB par le passage latéral (inutile "
+           "d'ouvrir le boîtier), Téléverser.")
+    h += [H2("Programmes de test")]
+    h += [P("<font face='Mono'>controler/test_liaison_leonardo</font> et <font face='Mono'>instrument/test_liaison"
+            "</font> servent uniquement à tester la liaison série (axes Y et Z simulés, pas de joystick). Leurs "
+            "versions commencent par « T » ; les firmwares définitifs affichent « 1.0 » sur la page VERSIONS.")]
 
     # ---------------------------------------------------------------- 8. Récap broches
     h += [H1("8. Annexe : broches de la Leonardo")]
@@ -641,36 +649,32 @@ def doc_manuel(seul=True):
     h += [P("La calibration enregistre la course réelle de chaque commande (butée mini et butée maxi), pour que "
             "chaque axe utilise toute la plage 0 à 1023. Elle est mémorisée dans la Leonardo et conservée après "
             "débranchement. À faire à la première utilisation et après toute intervention mécanique sur les commandes.")]
-    h += astuce("Avec le faux instrument et le firmware définitif, la calibration est <b>guidée à l'écran</b>, "
-                "commande par commande : voir § 5.4. La procédure ci-dessous est celle du firmware actuel, sans "
-                "instrument.", "Calibration guidée")
-    h += [H2("3.1 Procédure (firmware actuel)")]
-    h += N("Commandes branchées, boîtier reconnu par le PC.",
-           "<b>Maintenir la commande de largage en butée 5 secondes</b> (fin de course appuyé) : la carte passe en "
-           "mode calibration. Pendant ce mode, le bouton n'est plus envoyé au PC.",
-           "Toujours en maintenant le largage, ou après l'avoir relâché, <b>amener chaque commande d'une butée à "
-           "l'autre</b> : manche à fond avant / arrière, à fond gauche / droite, palonnier à fond des deux côtés, "
-           "aérofreins rentrés puis sortis.",
-           "Relâcher le largage s'il est encore tenu.",
-           "Faire <b>un appui court</b> sur le largage (appuyer puis relâcher) : les valeurs sont enregistrées et le "
-           "boîtier revient en fonctionnement normal.")
-    h += attention(["En vol, <b>ne pas laisser la commande de largage en butée plus de 5 secondes</b> : cela lance la "
-                    "calibration (le bouton 1 cesse alors d'être envoyé au PC et les axes se figent jusqu'à "
-                    "l'appui court de validation).",
-                    "Une prochaine version du firmware déplacera la calibration sur le <b>bouton dédié</b> "
-                    "(SW1 accessible par le grand trou du couvercle, ou bouton de l'instrument)."])
-    h += [H2("3.2 Bouton de calibration dédié (à venir)")]
-    h += [P("Le grand trou du couvercle donne accès au bouton SW1 de la carte (avec un stylet ou un doigt). Le "
-            "bouton du faux instrument est relié au même signal. Ils seront actifs dès la mise à jour du firmware "
-            "(tâche LOG-07) ; avec le firmware actuel, ils n'ont pas d'effet.")]
+    h += [H2("3.1 Avec le faux instrument (recommandé)")]
+    h += [P("Page COMMANDES, bouton VALIDER : l'instrument guide la calibration commande par commande. Voir "
+            "§ 5.4.")]
+    h += [H2("3.2 Sans instrument : bouton SW1")]
+    h += [P("Le bouton SW1 de la carte est accessible par le grand trou du couvercle (avec un stylet ou un doigt). "
+            "La LED L de la Leonardo, visible par le même trou, reste allumée pendant la calibration.")]
+    h += N("Commandes branchées, boîtier reconnu par le PC, palonnier au neutre et aérofreins rentrés.",
+           "<b>Appui court sur SW1</b> : le boîtier passe en calibration.",
+           "<b>Amener chaque commande d'une butée à l'autre</b> : manche à fond avant / arrière, à fond gauche / "
+           "droite, palonnier à fond des deux côtés, aérofreins sortis à fond.",
+           "Remettre le palonnier au neutre et rentrer les aérofreins.",
+           "<b>Appui court sur SW1</b> : les valeurs sont enregistrées, le boîtier revient en fonctionnement normal.")
+    h += L("<b>SW1 maintenu 2 s</b> pendant la calibration : annulation, l'ancienne calibration est conservée.",
+           "<b>SW1 maintenu 2 s</b> hors calibration : recentrage des encodeurs (palonnier au neutre et aérofreins "
+           "rentrés d'abord).",
+           "Une commande qu'on n'a pas bougée pendant la calibration garde son ancienne calibration : on peut "
+           "recalibrer une seule commande.",
+           "Le largage est un bouton de jeu normal : le tenir en butée ne déclenche rien.")
     h += [H2("3.3 Particularité des encodeurs (palonnier, aérofreins)")]
     h += [P("Les encodeurs mesurent un <b>déplacement</b>, pas une position absolue : à chaque mise sous tension, "
             "la position courante devient la référence. Pour retrouver les mêmes réglages d'une séance à l'autre :")]
     h += L("<b>brancher l'USB toujours avec le palonnier au neutre et les aérofreins rentrés</b> ;",
            "faire la calibration dans ces mêmes conditions de départ ;",
            "si un axe semble décalé, débrancher l'USB, remettre la commande au repos, rebrancher.")
-    h += astuce("Sans calibration enregistrée, un encodeur couvre la plage complète en un tour, puis repart de 0 "
-                "(saut de 1023 à 0). Faire une calibration supprime ce comportement dans la course utile.")
+    h += astuce("Au-delà de la course calibrée, la valeur reste en butée (1023 ou 0) : pas de saut. Sans "
+                "calibration, une course par défaut est utilisée : faire la calibration à la première utilisation.")
 
     h += [H1("4. Réglage dans le simulateur")]
     h += [P("Dans le menu des commandes du simulateur (Condor, etc.), choisir le périphérique « Arduino Leonardo » "
@@ -694,16 +698,14 @@ def doc_manuel(seul=True):
             ["Le PC ne voit pas le joystick", "Câble de charge seule, port USB", "Essayer un autre câble (données) et un autre port"],
             ["Un axe ne bouge pas", "Faisceau débranché ou sur le mauvais connecteur, fil coupé",
              "Vérifier la gravure, le verrouillage, tester le câble à l'ohmmètre"],
-            ["Aérofreins (axe Z) inertes", "Firmware non adapté au shield (encodeur lu sur D0/D1)",
-             "Mettre à jour le firmware (D7/D8), voir le guide de montage § 7"],
+            ["Aérofreins (axe Z) inertes", "Ancien firmware (encodeur lu sur D0/D1)",
+             "Charger le firmware ptg82_boitier (page VERSIONS de l'instrument : « 1.0 »)"],
             ["Axe inversé", "Sens de câblage", "Inverser dans le simulateur, ou permuter les fils (voir guide de montage)"],
             ["Axe qui n'atteint pas les extrémités", "Calibration absente ou ancienne", "Refaire la calibration (§ 3)"],
             ["Palonnier ou aérofreins décalés", "USB branché commande hors position de repos",
              "Débrancher, remettre au neutre / rentré, rebrancher"],
-            ["Saut brutal de 1023 à 0 sur un encodeur", "Pas de calibration enregistrée", "Faire la calibration"],
-            ["Les axes se figent et le bouton 1 ne répond plus", "Largage maintenu plus de 5 s : mode calibration",
-             "Faire un appui court sur le largage pour sortir (les valeurs balayées sont enregistrées) puis "
-             "refaire une calibration complète si besoin"],
+            ["Palonnier ou aérofreins décalés en cours de séance", "Courroie qui a sauté une dent, glissement",
+             "Commande au repos, puis RETOUR sur la page COMMANDES (ou SW1 maintenu 2 s) : recentrage"],
             ["Valeurs qui tremblent", "Fil de masse mal soudé, signal hors de sa paire torsadée",
              "Contrôler la fiche : 4 blancs sur la broche 1, un signal par paire (voir « Les digitaliseurs »)"],
             ["« ? » clignote en haut à droite de l'instrument", "Pas de liaison avec le boîtier",
@@ -1281,9 +1283,10 @@ def contenu_instrument():
     h += [H2("6.5 Branché sur le boîtier")]
     h += N("Débrancher l'USB-C du RP2040. Brancher la fiche F6 sur <b>J6</b> (gravure INSTRUMENT), puis l'USB du "
            "boîtier : l'écran s'allume, alimenté par le boîtier.",
-           "Le firmware actuel de la Leonardo n'utilise pas encore la liaison série ni le bouton D5 : <b>RX reste "
-           "à 0</b>, c'est normal. Ces fonctions viendront avec le firmware LOG-16 / LOG-07.",
-           "La calibration se lance depuis le boîtier (bouton SW1 du shield).")
+           "Le programme de test du câblage n'utilise pas la liaison : <b>RX reste à 0</b>, c'est normal.",
+           "Charger ensuite le firmware définitif <font face='Mono'>instrument/ptg82_instrument/ptg82_instrument.uf2"
+           "</font> (même méthode : BOOT, puis copie du fichier) : le point plein en haut à droite indique que la "
+           "liaison avec le boîtier fonctionne.")
 
     # ---------------------------------------------------------------- 7
     h += [H1("7. Montage mécanique")]
@@ -1509,25 +1512,24 @@ def partie_fonctionnement():
             ["D1 (TX), D0 (RX)", "J6 INSTRUMENT", "Faux instrument", "Liaison série Serial1, 38400 bauds"],
             ["A2 à A5", "J7, J8", "Réserves", "Analogique ou tout-ou-rien"]], [0.18, 0.2, 0.22, 0.4])
     h += [H2("2.2 Logiciel")]
-    h += [P("Le firmware (<font face='Mono'>controler/controler-with-calibration.ino</font>) tourne en boucle, "
-            "environ 1 000 fois par seconde :")]
-    h += N("<b>Potentiomètres</b> : lecture analogique, filtrage (moyenne avec la mesure précédente), puis mise à "
-           "l'échelle entre les butées calibrées. La valeur n'est envoyée que si elle bouge de plus de 2 points "
-           "(zone morte), pour éviter le scintillement.",
-           "<b>Encodeurs</b> : la bibliothèque Encoder compte les fronts des deux voies A et B sous interruption "
-           "(4 pas par trait, le sens est donné par l'ordre des fronts). Le compteur est ensuite ramené à la "
-           "plage 0 à 1023 avec la course calibrée.",
-           "<b>Bouton de largage</b> : anti-rebond de 10 ms, publié comme bouton 1 du joystick.",
-           "<b>Rapport USB</b> : la bibliothèque Joystick envoie au PC un rapport HID (axes X, RX, Y, Z, boutons) "
-           "à chaque changement.",
-           "<b>Calibration</b> : en mode calibration, le firmware relève le mini et le maxi de chaque axe pendant "
-           "qu'on bouge les commandes, puis les enregistre en <b>EEPROM</b> (mémoire conservée hors tension).")
+    h += [P("Le firmware (<font face='Mono'>controler/ptg82_boitier</font>, version 1.0) tourne en boucle, "
+            "plusieurs milliers de fois par seconde :")]
+    h += N("<b>Potentiomètres</b> : lecture analogique avec une zone morte réglable (2 points par défaut, "
+           "paramètre ZM), puis mise à l'échelle entre les butées calibrées.",
+           "<b>Encodeurs</b> : la bibliothèque Encoder compte les fronts des voies A et B sous interruption (4 pas "
+           "par trait). Le compteur part de 0 à la mise sous tension. Palonnier : 0 = neutre = 512, chaque côté a "
+           "sa course. Aérofreins : 0 = rentrés = 0, jusqu'à la butée relevée. Au-delà, la valeur reste en butée.",
+           "<b>Largage</b> : publié comme bouton 1 du joystick, rien d'autre.",
+           "<b>Rapport USB</b> : la bibliothèque Joystick envoie au PC un rapport HID (axes X, RX, Y, Z, bouton) "
+           "dès qu'une valeur change.",
+           "<b>Calibration</b> (bouton SW1 sur D5 ou instrument) : relevé du mini et du maxi de chaque axe, "
+           "enregistré en <b>EEPROM</b> avec une somme de contrôle (CRC 16), avec les réglages ZM, INV, VOL. Un "
+           "axe non bougé garde son ancienne calibration.",
+           "<b>Instrument</b> : lecture de la liaison série sans jamais attendre, envoi des axes 25 fois par "
+           "seconde, réponses aux commandes, journal (trames LG).")
     h += astuce("Les encodeurs ne connaissent pas leur position absolue : à la mise sous tension, ils partent du "
                 "point où se trouve la commande. D'où la consigne de démarrer palonnier au neutre et aérofreins "
-                "rentrés (évolution prévue : recentrage et butées, BACKLOG LOG-03 à LOG-05).", "Encodeurs")
-    h += attention("Le firmware actuel lit encore l'encodeur des aérofreins sur D0/D1 : il faut le passer sur "
-                   "D7/D8 (voir la partie C, § C7). Les fonctions liées à l'instrument (liaison série, bouton D5) "
-                   "sont à écrire (LOG-07, LOG-16).", "État du firmware")
+                "rentrés, et le recentrage (RETOUR sur l'instrument, ou SW1 maintenu 2 s).", "Encodeurs")
     h += [PageBreak()]
 
     h += [H1("3. Le calculateur secondaire : faux instrument")]
@@ -1556,17 +1558,16 @@ def partie_fonctionnement():
            "continue de fonctionner normalement. L'écran est réinitialisé automatiquement s'il démarre en retard.")
     h += [P("Description de chaque écran : partie B (mode d'emploi), chapitre « Le faux instrument ». Programmes : "
             "<font face='Mono'>test_ecran</font>, <font face='Mono'>test_potars</font>, "
-            "<font face='Mono'>test_buzzer</font>, <font face='Mono'>test_cablage</font> (tests du matériel) et "
-            "<font face='Mono'>test_liaison</font> (pages, calibration guidée, liaison), dossier "
-            "<font face='Mono'>instrument/</font>.")]
+            "<font face='Mono'>test_buzzer</font>, <font face='Mono'>test_cablage</font> (tests du matériel), "
+            "<font face='Mono'>test_liaison</font> (test de la liaison) et le firmware définitif "
+            "<font face='Mono'>ptg82_instrument</font>, dossier <font face='Mono'>instrument/</font>.")]
     h += [PageBreak()]
 
     h += [H1("4. Protocole de communication entre les deux calculateurs")]
     h += boite("Spécification v1", "Ce chapitre est la référence des deux firmwares (BACKLOG LOG-16, ECR-03). "
-               "Il est implémenté et testé dans les programmes de test (Leonardo "
-               "<font face='Mono'>controler/test_liaison_leonardo</font>, instrument "
-               "<font face='Mono'>instrument/test_liaison</font>), qui partagent le fichier "
-               "<font face='Mono'>protocole.h</font>.", GRIS, BLEU)
+               "Il est implémenté dans les firmwares définitifs (<font face='Mono'>controler/ptg82_boitier</font>, "
+               "<font face='Mono'>instrument/ptg82_instrument</font>) et dans les programmes de test, qui "
+               "partagent tous le fichier <font face='Mono'>protocole.h</font>.", GRIS, BLEU)
     h += [H2("4.1 Couche physique")]
     h += T([["Paramètre", "Valeur"],
             ["Support", "Faisceau F6 : broche 3 = Leonardo TX (D1) → RP2040 RX (GP1) ; broche 4 = RP2040 TX (GP0) → "
@@ -1631,7 +1632,7 @@ def partie_fonctionnement():
            "est arrivé, trame complétée au fil des tours de boucle). L'envoi d'une trame AX prend environ 7 ms à "
            "38400 bauds et se fait dans le tampon d'émission, sans bloquer la lecture des capteurs.",
            "<b>Pas de dépendance</b> : instrument absent ou muet, la Leonardo fonctionne à l'identique ; la "
-           "calibration reste possible avec le bouton SW1.",
+           "calibration reste possible avec le bouton SW1 (D5).",
            "<b>Perte de liaison</b> : sans trame valide pendant 1 s, l'instrument fait clignoter « ? » dans son "
            "en-tête ; il "
            "renvoie HI toutes les 2 s jusqu'à la réponse.",
@@ -1640,13 +1641,12 @@ def partie_fonctionnement():
     h += [H1("5. État d'avancement")]
     h += T([["Élément", "État"],
             ["Shield XLR, boîtier, faisceaux", "Conçus, documentés (partie C)"],
-            ["Firmware Leonardo : joystick, calibration", "Fonctionne (à adapter : encodeur Z sur D7/D8)"],
+            ["Firmware du boîtier ptg82_boitier 1.0", "Écrit et chargé : joystick reconnu, journal OK ; à "
+             "valider avec les capteurs câblés"],
             ["Câblage de l'instrument", "Terminé, testé le 20/12/2026 (écran, molettes, boutons, buzzer)"],
             ["Boîtier imprimé de l'instrument", "Version 1, deux cotes à confirmer (partie D, § D7)"],
-            ["Protocole série (chapitre 4)", "Implémenté et testé dans les programmes de test (aucune erreur)"],
-            ["Firmware de l'instrument : pages, calibration guidée, animation", "Programme de test complet (T5), "
-             "version finale à figer"],
-            ["Firmware définitif de la Leonardo : joystick + liaison", "À écrire (reprend le programme de test)"],
+            ["Protocole série (chapitre 4)", "Implémenté des deux côtés, testé sans erreur"],
+            ["Firmware de l'instrument ptg82_instrument 1.0", "Écrit (pages, calibration guidée, animation)"],
             ["Digitaliseurs (partie E)", "Mécanique conçue (fichiers dans le dépôt), câblage à faire"]], [0.5, 0.5])
     return h
 
@@ -1997,13 +1997,14 @@ ARBO = """simu-ptg82/
 │   ├── *.pdf                  les documents (celui-ci compris)
 │   ├── img/                   images des documents
 │   └── src/gen_docs.py        génère les PDF ; gen_ecrans.py : écrans
-├── controler/                 firmware de l'Arduino Leonardo
-│   ├── controler-with-calibration.ino
-│   ├── controler.ino
-│   └── test_liaison_leonardo/ test de la liaison avec l'instrument
-├── instrument/                programmes du faux instrument (RP2040)
+├── controler/                 Arduino Leonardo (boîtier)
+│   ├── ptg82_boitier/         FIRMWARE DÉFINITIF (.ino + .hex)
+│   ├── test_liaison_leonardo/ test de la liaison avec l'instrument
+│   └── controler*.ino         anciennes versions (encodeur Z sur D0/D1)
+├── instrument/                faux instrument (RP2040-Zero)
+│   ├── ptg82_instrument/      FIRMWARE DÉFINITIF (.ino + .uf2)
 │   ├── test_ecran/ test_potars/ test_buzzer/ test_cablage/
-│   └── test_liaison/          pages, calibration guidée, protocole.h
+│   └── test_liaison/          test de la liaison
 └── hardware/
     ├── kicad/                 shield XLR (schéma, PCB, 3D)
     ├── boitier/               boîtier principal (.stl, .step, .f3d)
@@ -2034,9 +2035,10 @@ def partie_depot():
              "(tous logiciels de CAO) ; pour les boîtiers, le script <font face='Mono'>cad_*.py</font>",
              "Fusion 360, FreeCAD, CadQuery"],
             ["Faire fabriquer la carte", "<font face='Mono'>hardware/kicad/</font>", "KiCad 9 (export Gerber pour JLCPCB)"],
-            ["Programmer la Leonardo", "<font face='Mono'>controler/*.ino</font>", "Arduino IDE"],
-            ["Programmer l'instrument", "<font face='Mono'>instrument/…/*.uf2</font> : copier sur la carte en mode "
-             "BOOT ; ou le <font face='Mono'>.ino</font>", "Explorateur Windows ; Arduino IDE (cœur RP2040)"],
+            ["Programmer la Leonardo", "<font face='Mono'>controler/ptg82_boitier/ptg82_boitier.ino</font>",
+             "Arduino IDE"],
+            ["Programmer l'instrument", "<font face='Mono'>instrument/ptg82_instrument/ptg82_instrument.uf2</font> "
+             ": copier sur la carte en mode BOOT", "Explorateur Windows"],
             ["Mettre à jour ces documents", "<font face='Mono'>doc/src/gen_docs.py</font> puis "
              "<font face='Mono'>python doc/src/gen_docs.py</font>", "Python 3 + reportlab"],
             ["Signaler un problème, proposer une amélioration", "Onglet <b>Issues</b> du dépôt", "Navigateur"]],
@@ -2074,11 +2076,9 @@ def manuel_instrument():
             ["Molette <b>RÉGLAGE</b>", "Page DEBUG : remonte dans le journal"],
             ["Bouton <b>VALIDER</b>", "Action principale de la page (indiquée en bas de l'écran : « VAL: … »)"],
             ["Bouton <b>RETOUR</b>", "Action secondaire ou annulation (« RET: … »)"]], [0.3, 0.7])
-    h += boite("État actuel", "Ces écrans sont ceux des programmes de test de la liaison (instrument "
-               "<font face='Mono'>test_liaison</font>, Leonardo <font face='Mono'>test_liaison_leonardo</font>). "
-               "Le firmware définitif de la Leonardo (joystick + liaison avec l'instrument) est en cours "
-               "d'écriture : en attendant, avec le firmware joystick, l'instrument affiche « ? » et la calibration "
-               "se fait avec le largage (§ 3.1).", GRIS, BLEU)
+    h += boite("Firmwares", "Ces écrans sont ceux des firmwares définitifs (version 1.0) : "
+               "<font face='Mono'>ptg82_instrument</font> sur l'instrument et <font face='Mono'>ptg82_boitier</font> "
+               "sur le boîtier (page VERSIONS).", GRIS, BLEU)
     h += [H2("5.1 À la mise sous tension")]
     h += ecrans(("ecran_intro.png", "Animation de démarrage (10 s) : un planeur traverse l'écran puis spirale "
                  "dans une pompe. Un appui sur un bouton la passe."),
@@ -2129,9 +2129,10 @@ def manuel_instrument():
     h += T([["Ligne", "Signification"],
             ["recu / err", "Messages reçus du boîtier, et messages abîmés. <b>err doit rester à 0</b> (ou presque)"],
             ["envoye / cal", "Messages envoyés au boîtier ; cal = 1 si une calibration est enregistrée"],
-            ["ZM / INV / VOL", "Réglages du boîtier : zone morte, inversion d'axes, volume des bips"],
+            ["ZM / INV / VOL", "Réglages du boîtier : zone morte, inversion d'axes, bips (0 = muet)"],
             ["> …", "Dernière réponse du boîtier"]], [0.22, 0.78])
-    h += [P("<b>VALIDER</b> augmente le volume des bips (0 à 3, puis retour à 0).")]
+    h += [P("<b>VALIDER</b> change le réglage des bips : 0 = muet, 1 à 3 = bips actifs (enregistré dans le "
+            "boîtier).")]
     h += [H2("5.6 Page VERSIONS")]
     h += [P("Versions des programmes du <b>boîtier</b> et de l'<b>instrument</b>, et version du protocole de "
             "communication des deux côtés (elles doivent être identiques). À donner en cas de demande d'aide.")]

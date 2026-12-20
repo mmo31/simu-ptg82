@@ -133,8 +133,8 @@ def liaison(nom):
 def versions(nom):
     e = Ecran()
     entete(e, "VERSIONS")
-    e.txt(0, 23, "Boitier    fw T4")
-    e.txt(0, 34, "Instrument fw T6")
+    e.txt(0, 23, "Boitier    fw 1.0")
+    e.txt(0, 34, "Instrument fw 1.0")
     e.txt(0, 45, "Protocole  1 / 1")
     e.txt(0, 58, "compile Dec 20 2026", F5x7)
     e.sauver(nom)
@@ -143,8 +143,8 @@ def versions(nom):
 def debug(nom, defil=True):
     e = Ecran()
     entete(e, "DEBUG", debug_defil=defil)
-    lignes = ["N ok8412 e0 i8410 X512 R", "< KA", "> ST,N,1", "< PG,VOL", "> PR,VOL,2",
-              "N ok8418 e0 i8416 X515 R"]
+    lignes = ["N e0 X512 RX498 Y0 Z0", "< PG,VOL", "> PR,VOL,2", "< CC,CTR", "encodeurs recentres",
+              "N e0 X515 RX498 Y0 Z0"]
     for k, l in enumerate(lignes):
         e.txt(0, 20 + 9 * k, l, F5x7)
     e.sauver(nom)
