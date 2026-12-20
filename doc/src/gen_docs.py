@@ -3,7 +3,9 @@ Génère les documents PDF du projet ptg82 Simu shield :
   doc/ptg82_montage_cablage.pdf          guide de montage, nomenclature, connecteurs et câblage
   doc/ptg82_manuel_utilisation.pdf       manuel d'utilisation
   doc/ptg82_fabrication_instrument.pdf   fabrication du faux instrument (RP2040-Zero + OLED I2C)
-  doc/ptg82_documentation_complete.pdf   tout en un : fonctionnement, protocole, mode d'emploi, fabrication
+  doc/ptg82_digitaliseurs.pdf            capteurs des commandes de vol : mécanique et câblage
+  doc/ptg82_documentation_complete.pdf   tout en un : fonctionnement, protocole, mode d'emploi, fabrication,
+                                         digitaliseurs, structure du dépôt git
 
 Usage : python doc/src/gen_docs.py   (reportlab requis : pip install reportlab)
 Les images sont dans doc/img/ (rendus KiCad et captures Fusion).
@@ -17,12 +19,16 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.graphics.shapes import Circle, Drawing, Line, Rect, String
+import io
 import math
 import re
+
+from PIL import Image as PILImage
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
+from reportlab.platypus.tableofcontents import TableOfContents
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOC = os.path.normpath(os.path.join(HERE, ".."))
@@ -49,6 +55,8 @@ S = {
     "titre": ParagraphStyle("titre", fontName="UI-B", fontSize=24, leading=30, textColor=BLEU, alignment=TA_CENTER),
     "sous": ParagraphStyle("sous", fontName="UI", fontSize=13, leading=18, textColor=colors.HexColor("#4A5A70"), alignment=TA_CENTER),
     "h1": ParagraphStyle("h1", fontName="UI-B", fontSize=16, leading=21, textColor=BLEU, spaceBefore=10, spaceAfter=6, keepWithNext=1),
+    "h1t": ParagraphStyle("h1t", fontName="UI-B", fontSize=16, leading=21, textColor=BLEU, spaceBefore=10, spaceAfter=6),
+    "partie": ParagraphStyle("partie", fontName="UI-B", fontSize=24, leading=30, textColor=BLEU, alignment=TA_CENTER),
     "h2": ParagraphStyle("h2", fontName="UI-B", fontSize=12.5, leading=17, textColor=BLEU, spaceBefore=8, spaceAfter=4, keepWithNext=1),
     "p": ParagraphStyle("p", fontName="UI", fontSize=10, leading=14, spaceAfter=5),
     "li": ParagraphStyle("li", fontName="UI", fontSize=10, leading=14, leftIndent=14, bulletIndent=4, spaceAfter=2),
@@ -128,12 +136,45 @@ def astuce(texte, titre="Bon à savoir"):
 
 def I(nom, largeur=0.8, legende=None):
     chemin = os.path.join(IMG, nom)
-    w, h = ImageReader(chemin).getSize()
+    src = PILImage.open(chemin)
+    w, h = src.size
+    source = chemin
+    if src.mode in ("RGBA", "LA", "P"):
+        # Transparence aplatie sur fond blanc : certaines imprimantes n'impriment pas les pages qui contiennent
+        # des images transparentes (alors que l'écran les affiche).
+        rgba = src.convert("RGBA")
+        fond = PILImage.new("RGB", src.size, "white")
+        fond.paste(rgba, mask=rgba.split()[3])
+        source = io.BytesIO()
+        fond.save(source, "PNG")
+        source.seek(0)
     lw = largeur * LARGEUR
-    out = [Image(chemin, width=lw, height=lw * h / w)]
+    out = [Image(source, width=lw, height=lw * h / w)]
     if legende:
         out.append(P(legende, "cap"))
     return [KeepTogether(out)]
+
+
+DEPOT = "https://github.com/mmo31/simu-ptg82"
+
+
+def sources():
+    """Encadré : où trouver les fichiers sources (dépôt git public)."""
+    lien = '<link href="%s" color="#1F4E79"><u>%s</u></link>' % (DEPOT, DEPOT)
+    return [P("Fichiers sources : tout est dans le dépôt git", "h1t"),
+            P("Tous les fichiers du projet sont libres et disponibles dans le dépôt public " + lien +
+              " (bouton « Code → Download ZIP » pour tout télécharger sans compte GitHub) :")] + \
+           T([["Quoi", "Où dans le dépôt"],
+               ["Ces documents PDF et leur générateur", "doc/ (source : doc/src/gen_docs.py)"],
+               ["Carte électronique (shield XLR, KiCad)", "hardware/kicad/"],
+               ["Boîtier principal : pièces à imprimer (.stl), plans 3D (.step, Fusion .f3d), couvercle (.dxf)",
+                "hardware/boitier/"],
+               ["Boîtier du faux instrument (.stl, .step)", "hardware/instrument/"],
+               ["Capteurs des commandes de vol : plans 3D, pièces à imprimer, câblage", "hardware/commandes/"],
+               ["Nomenclature et achats", "hardware/achats.md, hardware/bom-lcsc.md"],
+               ["Firmware de l'Arduino Leonardo", "controler/"],
+               ["Programmes du faux instrument (.ino + .uf2 prêts à flasher)", "instrument/"],
+               ["Reste à faire", "BACKLOG.md"]], [0.6, 0.4])
 
 
 def page_de_garde(titre, sous_titre, image):
@@ -144,10 +185,16 @@ def page_de_garde(titre, sous_titre, image):
             P("Interface des commandes de vol du simulateur de planeur ASK-21<br/>"
               "Arduino Leonardo + shield 8 connecteurs XLR 5 broches", "sous"),
             Spacer(1, 6 * mm), P("Version %s du %s" % (VERSION, DATE), "sous"), PageBreak()]
+    out += sources() + [PageBreak()]
+    out += table_des_matieres()
     return out
 
 
-def construire(nom_fichier, titre_court, histoire):
+NIVEAUX_SEUL = {"h1": 0, "h2": 1}                     # document seul : chapitres et sections
+NIVEAUX_COMPLET = {"partie": 0, "h1": 1}             # document complet : parties et chapitres
+
+
+def construire(nom_fichier, titre_court, histoire, niveaux=NIVEAUX_SEUL):
     def pied(canvas, doc):
         canvas.saveState()
         canvas.setFont("UI", 8)
@@ -160,11 +207,54 @@ def construire(nom_fichier, titre_court, histoire):
         canvas.restoreState()
 
     chemin = os.path.join(DOC, nom_fichier)
-    doc = SimpleDocTemplate(chemin, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
-                            topMargin=16 * mm, bottomMargin=20 * mm,
-                            title="ptg82 Simu shield — " + titre_court, author="ptg82")
-    doc.build(histoire, onFirstPage=pied, onLaterPages=pied)
+    doc = DocAvecTDM(chemin, niveaux, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+                     topMargin=16 * mm, bottomMargin=20 * mm,
+                     title="ptg82 Simu shield — " + titre_court, author="ptg82")
+    doc.multiBuild(histoire, onFirstPage=pied, onLaterPages=pied)
     print("écrit :", chemin)
+
+
+class DocAvecTDM(SimpleDocTemplate):
+    """Enregistre les titres (style -> niveau) pour la table des matières et les signets du PDF."""
+
+    def __init__(self, chemin, niveaux, **kw):
+        self.niveaux = niveaux
+        self.n_titre = 0
+        self.niveau_prec = -1
+        SimpleDocTemplate.__init__(self, chemin, **kw)
+
+    def handle_documentBegin(self):
+        self.n_titre = 0
+        self.niveau_prec = -1
+        SimpleDocTemplate.handle_documentBegin(self)
+
+    def afterFlowable(self, f):
+        if not isinstance(f, Paragraph):
+            return
+        niveau = self.niveaux.get(f.style.name)
+        if niveau is None:
+            return
+        niveau = min(niveau, self.niveau_prec + 1)        # pas de saut de niveau dans les signets
+        self.niveau_prec = niveau
+        self.n_titre += 1
+        cle = "t%d" % self.n_titre
+        texte = f.getPlainText()
+        self.canv.bookmarkPage(cle)
+        self.canv.addOutlineEntry(texte, cle, level=niveau, closed=niveau > 0)
+        self.notify("TOCEntry", (niveau, texte, self.page, cle))
+
+
+def table_des_matieres(niveaux_visibles=2):
+    tdm = TableOfContents()
+    tdm.dotsMinLevel = 0
+    tdm.levelStyles = [
+        ParagraphStyle("tdm0", fontName="UI-B", fontSize=10.5, leading=15, leftIndent=0, firstLineIndent=0,
+                       spaceBefore=5, textColor=BLEU),
+        ParagraphStyle("tdm1", fontName="UI", fontSize=9.5, leading=12.5, leftIndent=14, firstLineIndent=0),
+        ParagraphStyle("tdm2", fontName="UI", fontSize=8.8, leading=11.5, leftIndent=28, firstLineIndent=0,
+                       textColor=colors.HexColor("#4A5A70")),
+    ][:niveaux_visibles]
+    return [P("Table des matières", "h1t"), tdm, PageBreak()]
 
 
 # =====================================================================================
@@ -252,7 +342,7 @@ def doc_montage(seul=True):
     h += T([["Élément", "Rôle"],
             ["Capteurs (cockpit)", "2 potentiomètres (profondeur, gauchissement), 2 encodeurs (palonnier, aérofreins), "
              "1 fin de course (largage), faux instrument (avec ses commandes de menu), 2 entrées de réserve"],
-            ["Faisceaux F1 à F8", "1 câble blindé 4 conducteurs par capteur, fiche XLR 5 mâle côté boîtier"],
+            ["Faisceaux F1 à F8", "1 câble par capteur (câble réseau souple), fiche XLR 5 mâle côté boîtier"],
             ["Shield XLR", "Embases J1 à J8, résistances série 220 Ω, protection ESD, polyfuse 300 mA, SW1, LED D1"],
             ["Arduino Leonardo", "Lit les capteurs et les envoie au PC en USB (HID joystick)"],
             ["PC", "Voit un joystick « Arduino Leonardo » : axes X, RX, Y, Z et bouton 1"]], [0.25, 0.75])
@@ -294,7 +384,7 @@ def doc_montage(seul=True):
     h += [H2("2.4 Côté cockpit et faisceaux")]
     h += T([["Désignation", "Qté", "Remarque"],
             ["Fiche XLR 5 mâle pour câble (Neutrik NC5MXX)", "6 à 8", "1 par faisceau utilisé"],
-            ["Câble blindé 4 × 0,34 mm² + blindage (Sommer Binary 434, câble DMX)", "≈ 10 m", "Mesurer les longueurs réelles"],
+            ["Câble réseau Cat5e U/UTP <b>souple</b> (multibrins, cordons de brassage coupés)", "≈ 15 m", "Jusqu'à 4 m par capteur : mesurer"],
             ["Potentiomètre 10 kΩ linéaire", "2", "Profondeur, gauchissement"],
             ["Encodeur incrémental E38S6G5 (sortie NPN collecteur ouvert, 5 à 24 V)", "2", "Palonnier, aérofreins"],
             ["Fin de course d'imprimante 3D (contact NO)", "1", "Largage, actionné en butée de la commande"],
@@ -369,9 +459,10 @@ def doc_montage(seul=True):
     # ---------------------------------------------------------------- 5. Faisceaux
     h += [H1("5. Câblage des faisceaux")]
     h += [H2("5.1 Règles communes")]
-    h += L("<b>1 capteur = 1 câble</b> blindé 4 conducteurs, fiche XLR 5 mâle côté boîtier.",
-           "<b>Blindage relié à la broche 1 côté boîtier uniquement</b>. Côté capteur, le couper et l'isoler à la "
-           "gaine : le relier aux deux bouts créerait une boucle de masse.",
+    h += L("<b>1 capteur = 1 câble</b>, fiche XLR 5 mâle côté boîtier. Pour les capteurs (F1 à F5) : câble "
+           "réseau Cat5e souple, <b>4 fils blancs sur la broche 1</b>, orange sur 2, vert sur 3, bleu sur 4 "
+           "(détail par capteur dans « Les digitaliseurs »).",
+           "Câble blindé (cas du faisceau F6) : blindage relié à la broche 1.",
            "Repérer chaque câble aux deux extrémités (F1…F8) avec une gaine de couleur.",
            "Noter les couleurs de fils réellement utilisées dans le tableau 5.8 et le garder avec le boîtier.",
            "Après fabrication, tester chaque faisceau broche par broche à l'ohmmètre (continuité et absence de "
@@ -550,6 +641,9 @@ def doc_manuel(seul=True):
     h += [P("La calibration enregistre la course réelle de chaque commande (butée mini et butée maxi), pour que "
             "chaque axe utilise toute la plage 0 à 1023. Elle est mémorisée dans la Leonardo et conservée après "
             "débranchement. À faire à la première utilisation et après toute intervention mécanique sur les commandes.")]
+    h += astuce("Avec le faux instrument et le firmware définitif, la calibration est <b>guidée à l'écran</b>, "
+                "commande par commande : voir § 5.4. La procédure ci-dessous est celle du firmware actuel, sans "
+                "instrument.", "Calibration guidée")
     h += [H2("3.1 Procédure (firmware actuel)")]
     h += N("Commandes branchées, boîtier reconnu par le PC.",
            "<b>Maintenir la commande de largage en butée 5 secondes</b> (fin de course appuyé) : la carte passe en "
@@ -590,11 +684,7 @@ def doc_manuel(seul=True):
     h += [P("La sensibilité et les courbes se règlent dans le simulateur. Les zones mortes matérielles sont "
             "minimes (potentiomètres : 2 points sur 1023).")]
 
-    h += [H1("5. Faux instrument")]
-    h += [P("L'écran, piloté par son propre microcontrôleur, est relié par le faisceau F6. Il affichera la "
-            "position des axes et guidera la calibration ; on naviguera dans ses menus avec ses deux molettes "
-            "(SÉLECTEUR, RÉGLAGE) et ses deux boutons (VALIDER, RETOUR). <b>Fonction en cours de développement</b> : en attendant, "
-            "le boîtier fonctionne normalement sans l'instrument branché.")]
+    h += manuel_instrument()
 
     h += [H1("6. Dépannage")]
     h += T([["Symptôme", "Cause probable", "Que faire"],
@@ -614,8 +704,14 @@ def doc_manuel(seul=True):
             ["Les axes se figent et le bouton 1 ne répond plus", "Largage maintenu plus de 5 s : mode calibration",
              "Faire un appui court sur le largage pour sortir (les valeurs balayées sont enregistrées) puis "
              "refaire une calibration complète si besoin"],
-            ["Valeurs qui tremblent", "Câble non blindé ou blindage relié aux deux bouts",
-             "Blindage relié à la broche 1 côté boîtier seulement"]], [0.24, 0.33, 0.43])
+            ["Valeurs qui tremblent", "Fil de masse mal soudé, signal hors de sa paire torsadée",
+             "Contrôler la fiche : 4 blancs sur la broche 1, un signal par paire (voir « Les digitaliseurs »)"],
+            ["« ? » clignote en haut à droite de l'instrument", "Pas de liaison avec le boîtier",
+             "Vérifier que F6 est sur INSTRUMENT, l'USB du boîtier branché, et la version du firmware (page VERSIONS)"],
+            ["Écran de l'instrument noir", "Instrument non alimenté ou écran qui a démarré trop tard",
+             "Vérifier F6 ; débrancher et rebrancher l'USB du boîtier"],
+            ["« err » augmente sur la page LIAISON", "Parasites sur le câble F6, mauvais contact",
+             "Contrôler les soudures de F6 ; éloigner le câble des moteurs et alimentations"]], [0.24, 0.33, 0.43])
 
     h += [H1("7. Caractéristiques")]
     h += T([["Caractéristique", "Valeur"],
@@ -973,7 +1069,7 @@ def contenu_instrument():
             ["Câble blindé 4 × 0,34 mm² + tresse (Sommer Binary 434)", "longueur utile", "Les 4 fils + la tresse = 5 conducteurs"],
             ["Potentiomètre linéaire 10 kΩ (marquage B10K ; 5 à 50 kΩ convient) + bouton de molette", "2", "SÉLECTEUR et RÉGLAGE (en stock)"],
             ["Bouton poussoir, contact NO (momentané)", "2", "VALIDER et RETOUR (en stock)"],
-            ["Buzzer piézo <b>passif</b> (Ø 12 mm environ) + résistance 100 Ω", "1", "Bips de menu, son du vario (GP5)"],
+            ["Buzzer piézo <b>passif</b> (Ø 12 mm environ) + résistance 100 Ω", "1", "Bips de menu (GP5)"],
             ["Fil souple 0,14 à 0,25 mm² (5 couleurs : orange, noir, violet, vert, jaune)", "≈ 1,5 m", "Écran et commandes → RP2040, ≤ 20 cm chacun"],
             ["Connecteur 3 broches type JST XH (embase soudée + fiche + contacts à sertir)", "5", "A à E, soudés sous le RP2040"],
             ["Gaine thermorétractable Ø 1,5 / 3 / 6 mm", "—", "Isoler chaque soudure et chaque épissure"],
@@ -1124,7 +1220,7 @@ def contenu_instrument():
            "<b>Boutons</b> : une cosse → épissure GND ; l'autre → fiche B·GP15 (VALIDER) ou fiche E·GP10 (RETOUR).",
            "<b>Buzzer</b> (piézo <b>passif</b> : dessous ouvert, on voit un petit circuit) : patte longue (+) → "
            "résistance 100 Ω → fiche D·GP5 ; patte courte (−) → épissure GND. Tester avec "
-           "<font face='Mono'>instrument/test_buzzer/test_buzzer.uf2</font> (tic du menu, son de vario).",
+           "<font face='Mono'>instrument/test_buzzer/test_buzzer.uf2</font> (tic du menu).",
            "Faire les épissures (§ 3.5) en dernier, une fois toutes les longueurs ajustées. Repérer au feutre quel "
            "potentiomètre est le SÉLECTEUR.")
     h += [H2("5.6 Contrôles avant la première mise sous tension")]
@@ -1323,7 +1419,7 @@ def schema_principe():
     d.add(Line(253, 102, 253, 70, strokeColor=orange, strokeWidth=2.5))
     _fleche(d, 253, 70, 345, 104, orange, 2.5, double=True)
     d.add(String(190, 56, "Faisceau F6 (J6, XLR 5) :", fontName="UI-B", fontSize=7.8, fillColor=orange))
-    d.add(String(190, 45, "+5 V, GND, série 115200 bauds", fontName="UI", fontSize=7.5, fillColor=orange))
+    d.add(String(190, 45, "+5 V, GND, série 38400 bauds", fontName="UI", fontSize=7.5, fillColor=orange))
     d.add(String(190, 34, "TX → RX et RX ← TX (3,3 V)", fontName="UI", fontSize=7.5, fillColor=orange))
     d.add(String(10, 20, "Flux : capteurs → Leonardo → PC.", fontName="UI", fontSize=7.5, fillColor=gris))
     d.add(String(10, 9, "L'instrument ne parle qu'à la Leonardo.", fontName="UI", fontSize=7.5, fillColor=gris))
@@ -1363,7 +1459,7 @@ def schema_sequence():
 
 
 def page_partie(lettre, titre, sous_titre, image=None):
-    out = [PageBreak(), Spacer(1, 50 * mm), P("Partie %s" % lettre, "sous"), Spacer(1, 4 * mm), P(titre, "titre"),
+    out = [PageBreak(), Spacer(1, 50 * mm), P("Partie %s — %s" % (lettre, titre), "partie"),
            Spacer(1, 4 * mm), P(sous_titre, "sous"), Spacer(1, 12 * mm)]
     if image:
         out += I(image, 0.7)
@@ -1377,7 +1473,7 @@ def partie_fonctionnement():
             "aérofreins, largage) sont équipées de capteurs, et un boîtier les présente au PC comme un "
             "<b>joystick USB</b> standard : aucun pilote, compatible avec tous les simulateurs (Condor, "
             "MSFS, X-Plane…). Un <b>faux instrument</b> rond de 57 mm, dans le tableau de bord, sert d'écran de "
-            "réglage : calibration guidée, affichage des axes, réglages, et plus tard un variomètre sonore.")]
+            "réglage : calibration guidée, affichage des axes, réglages.")]
     h += [P("L'ensemble repose sur <b>deux calculateurs</b> qui se partagent le travail :")]
     h += L("le <b>calculateur principal</b>, une Arduino Leonardo dans le boîtier : il lit tous les capteurs et "
            "produit le joystick USB. C'est lui qui fait voler le planeur ; il doit fonctionner seul, instrument "
@@ -1410,7 +1506,7 @@ def partie_fonctionnement():
             ["D7, D8", "J4 AÉROFREINS", "Encodeur incrémental", "Idem (D7 sous interruption)"],
             ["D4", "J5 LARGAGE", "Contact fin de course", "Entrée avec rappel interne, appuyé = 0"],
             ["D5", "SW1 du shield", "Bouton de calibration", "Idem"],
-            ["D1 (TX), D0 (RX)", "J6 INSTRUMENT", "Faux instrument", "Liaison série Serial1, 115200 bauds"],
+            ["D1 (TX), D0 (RX)", "J6 INSTRUMENT", "Faux instrument", "Liaison série Serial1, 38400 bauds"],
             ["A2 à A5", "J7, J8", "Réserves", "Analogique ou tout-ou-rien"]], [0.18, 0.2, 0.22, 0.4])
     h += [H2("2.2 Logiciel")]
     h += [P("Le firmware (<font face='Mono'>controler/controler-with-calibration.ino</font>) tourne en boucle, "
@@ -1443,34 +1539,41 @@ def partie_fonctionnement():
             ["Potentiomètres SÉLECTEUR / RÉGLAGE", "GP26 / GP27 (ADC 12 bits, 0 à 4095)",
              "Entre 3,3 V et GND, curseur sur l'entrée analogique"],
             ["Boutons VALIDER / RETOUR", "GP15 / GP10", "Vers GND, rappel interne : appuyé = 0"],
-            ["Buzzer piézo passif", "GP5 via 100 Ω", "Fréquence générée par le RP2040 (PIO) : tics, bips, vario"],
-            ["Liaison avec la Leonardo", "GP0 = TX, GP1 = RX (UART0)", "Via le faisceau F6, 115200 bauds"]],
+            ["Buzzer piézo passif", "GP5 via 100 Ω", "Fréquence générée par le RP2040 (PIO) : tics et bips de menu"],
+            ["Liaison avec la Leonardo", "GP0 = TX, GP1 = RX (UART0)", "Via le faisceau F6, 38400 bauds"]],
            [0.27, 0.3, 0.43])
     h += [P("Le RP2040 est alimenté par le +5 V du faisceau F6 (protégé par le polyfuse du boîtier). Son régulateur "
             "produit le 3,3 V de l'écran et des potentiomètres. Le port USB-C sert uniquement à le programmer.")]
-    h += [H2("3.2 Logiciel (prévu, BACKLOG ECR-03, ECR-07, ECR-10)")]
-    h += L("<b>Pages</b> : accueil (axes en barres), calibration guidée, réglages, diagnostic (valeurs brutes, "
-           "liaison), puis variomètre.",
-           "<b>Navigation</b> : la molette SÉLECTEUR parcourt les lignes (un tic sonore par ligne), la molette "
-           "RÉGLAGE ajuste la valeur de la ligne, VALIDER confirme, RETOUR remonte d'un niveau.",
+    h += [H2("3.2 Logiciel")]
+    h += L("<b>Animation de démarrage</b> (10 s) aux couleurs du club, puis 4 <b>pages</b> choisies avec la molette "
+           "SÉLECTEUR : COMMANDES (position des 4 axes et du largage, calibration guidée, recentrage), LIAISON "
+           "(compteurs, réglages), VERSIONS (firmwares et protocole), DEBUG (journal de la Leonardo).",
+           "<b>Boutons</b> : VALIDER et RETOUR font l'action indiquée en bas de chaque page ; la molette RÉGLAGE "
+           "fait défiler le journal.",
            "<b>Données</b> : l'instrument n'a aucune donnée propre. Il affiche ce que la Leonardo lui envoie et lui "
-           "transmet les commandes ; les réglages sont stockés dans l'EEPROM de la Leonardo.",
-           "<b>Sûreté</b> : sans trame reçue pendant 1 s, l'instrument affiche « LIAISON ? » ; la Leonardo, elle, "
-           "continue de fonctionner normalement.")
-    h += [P("Programmes de test déjà écrits et validés : <font face='Mono'>test_ecran</font>, "
-            "<font face='Mono'>test_potars</font>, <font face='Mono'>test_buzzer</font>, "
-            "<font face='Mono'>test_cablage</font> (dossier <font face='Mono'>instrument/</font>).")]
+           "transmet les commandes ; la calibration et les réglages sont stockés dans l'EEPROM de la Leonardo.",
+           "<b>Sûreté</b> : sans trame reçue pendant 1 s, l'instrument fait clignoter « ? » ; la Leonardo, elle, "
+           "continue de fonctionner normalement. L'écran est réinitialisé automatiquement s'il démarre en retard.")
+    h += [P("Description de chaque écran : partie B (mode d'emploi), chapitre « Le faux instrument ». Programmes : "
+            "<font face='Mono'>test_ecran</font>, <font face='Mono'>test_potars</font>, "
+            "<font face='Mono'>test_buzzer</font>, <font face='Mono'>test_cablage</font> (tests du matériel) et "
+            "<font face='Mono'>test_liaison</font> (pages, calibration guidée, liaison), dossier "
+            "<font face='Mono'>instrument/</font>.")]
     h += [PageBreak()]
 
     h += [H1("4. Protocole de communication entre les deux calculateurs")]
-    h += boite("Spécification v1", "Ce chapitre est la référence pour écrire les deux firmwares (BACKLOG LOG-16, "
-               "ECR-03). Il n'est pas encore implémenté.", GRIS, BLEU)
+    h += boite("Spécification v1", "Ce chapitre est la référence des deux firmwares (BACKLOG LOG-16, ECR-03). "
+               "Il est implémenté et testé dans les programmes de test (Leonardo "
+               "<font face='Mono'>controler/test_liaison_leonardo</font>, instrument "
+               "<font face='Mono'>instrument/test_liaison</font>), qui partagent le fichier "
+               "<font face='Mono'>protocole.h</font>.", GRIS, BLEU)
     h += [H2("4.1 Couche physique")]
     h += T([["Paramètre", "Valeur"],
             ["Support", "Faisceau F6 : broche 3 = Leonardo TX (D1) → RP2040 RX (GP1) ; broche 4 = RP2040 TX (GP0) → "
              "Leonardo RX (D0) ; broche 1 = GND commun"],
             ["Niveaux", "3,3 V (le shield abaisse le TX 5 V de la Leonardo)"],
-            ["Format", "UART asynchrone, <b>115200 bauds, 8 bits, sans parité, 1 bit de stop</b> (8N1)"],
+            ["Format", "UART asynchrone, <b>38400 bauds, 8 bits, sans parité, 1 bit de stop</b> (8N1). "
+             "Pas 115200 : à 16 MHz, la Leonardo émettrait 2 % trop vite, et des trames seraient perdues"],
             ["Ports", "Leonardo : <font face='Mono'>Serial1</font> (le <font face='Mono'>Serial</font> USB reste libre "
              "pour le diagnostic) ; RP2040 : <font face='Mono'>Serial1</font> (UART0)"]], [0.2, 0.8])
     h += [H2("4.2 Format des trames")]
@@ -1501,7 +1604,10 @@ def partie_fonctionnement():
              "axe : X, RX, Y, Z ; butées relevées et valeur brute actuelle"],
             ["<font face='Mono'>PR,nom,valeur</font>", "En réponse à PG ou PS", "Valeur actuelle d'un paramètre"],
             ["<font face='Mono'>OK,cmd</font> / <font face='Mono'>ER,cmd,code</font>", "En réponse à CC ou PS",
-             "Commande acceptée / refusée (code : 1 inconnue, 2 état incompatible, 3 valeur hors plage)"]],
+             "Commande acceptée / refusée (code : 1 inconnue, 2 état incompatible, 3 valeur hors plage)"],
+            ["<font face='Mono'>LG,texte</font>", "À chaque événement",
+             "Ligne du journal de la Leonardo (40 caractères au plus ; « , » remplacée par « ; »), affichée "
+             "sur la page DEBUG de l'instrument"]],
            [0.3, 0.28, 0.42])
     h += [H2("4.4 Messages de l'instrument vers la Leonardo")]
     h += T([["Trame", "Rôle"],
@@ -1522,11 +1628,12 @@ def partie_fonctionnement():
     h += schema_sequence()
     h += [H2("4.6 Règles de fonctionnement")]
     h += L("<b>Priorité au joystick</b> : la Leonardo lit la liaison série sans jamais attendre (lecture de ce qui "
-           "est arrivé, trame complétée au fil des tours de boucle). L'envoi d'une trame AX prend environ 2 ms à "
-           "115200 bauds et se fait dans le tampon d'émission, sans bloquer la lecture des capteurs.",
+           "est arrivé, trame complétée au fil des tours de boucle). L'envoi d'une trame AX prend environ 7 ms à "
+           "38400 bauds et se fait dans le tampon d'émission, sans bloquer la lecture des capteurs.",
            "<b>Pas de dépendance</b> : instrument absent ou muet, la Leonardo fonctionne à l'identique ; la "
            "calibration reste possible avec le bouton SW1.",
-           "<b>Perte de liaison</b> : sans trame valide pendant 1 s, l'instrument affiche « LIAISON ? » ; il "
+           "<b>Perte de liaison</b> : sans trame valide pendant 1 s, l'instrument fait clignoter « ? » dans son "
+           "en-tête ; il "
            "renvoie HI toutes les 2 s jusqu'à la réponse.",
            "<b>Compatibilité</b> : un récepteur ignore les types de trames inconnus. Toute modification "
            "incompatible incrémente la version de protocole annoncée dans HI.")
@@ -1536,8 +1643,505 @@ def partie_fonctionnement():
             ["Firmware Leonardo : joystick, calibration", "Fonctionne (à adapter : encodeur Z sur D7/D8)"],
             ["Câblage de l'instrument", "Terminé, testé le 20/12/2026 (écran, molettes, boutons, buzzer)"],
             ["Boîtier imprimé de l'instrument", "Version 1, deux cotes à confirmer (partie D, § D7)"],
-            ["Protocole série (chapitre 4)", "Spécifié, à implémenter des deux côtés"],
-            ["Firmware de l'instrument : menus, calibration guidée, vario", "À écrire"]], [0.5, 0.5])
+            ["Protocole série (chapitre 4)", "Implémenté et testé dans les programmes de test (aucune erreur)"],
+            ["Firmware de l'instrument : pages, calibration guidée, animation", "Programme de test complet (T5), "
+             "version finale à figer"],
+            ["Firmware définitif de la Leonardo : joystick + liaison", "À écrire (reprend le programme de test)"],
+            ["Digitaliseurs (partie E)", "Mécanique conçue (fichiers dans le dépôt), câblage à faire"]], [0.5, 0.5])
+    return h
+
+
+# =====================================================================================
+# Les digitaliseurs : capteurs des commandes de vol (mécanique + câblage)
+# =====================================================================================
+FIL_COUL = {"blanc": "#FFFFFF", "orange": "#E8781E", "vert": "#2E9B4A", "bleu": "#1F5FA8",
+            "marron": "#7A4A24", None: "#C9CED6"}
+
+
+def vue_xlr_fils(titre, sous_titre, miroir, fils):
+    """Fiche XLR 5 mâle, broches colorées selon le fil du câble réseau.
+    fils = {broche: (texte sur 1 ou 2 lignes séparées par \\n, couleur du fil ou None)}"""
+    W, H = 240, 235
+    d = Drawing(W, H)
+    cx, cy, R, r = W / 2, 120, 56, 36
+    d.add(Circle(cx, cy, R, fillColor=colors.HexColor("#D9DDE3"), strokeColor=colors.HexColor("#6B7380"), strokeWidth=1.5))
+    d.add(Circle(cx, cy, r + 8, fillColor=colors.HexColor("#F4F1E8"), strokeColor=colors.HexColor("#8A8170"), strokeWidth=1))
+    d.add(Rect(cx - 7, cy + R - 11, 14, 14, fillColor=colors.HexColor("#6B7380"), strokeColor=None))
+    d.add(String(cx, cy + R + 8, "haut (verrou)", fontName="UI", fontSize=7.5, textAnchor="middle",
+                 fillColor=colors.HexColor("#4A5A70")))
+    for n, a0 in ANGLES_COTE_SOUDURE.items():
+        a = math.radians(180 - a0 if miroir else a0)
+        x, y = cx + r * math.cos(a), cy + r * math.sin(a)
+        texte, coul = fils.get(n, ("non utilisée", None))
+        clair = coul in ("blanc", None)
+        d.add(Circle(x, y, 10, fillColor=colors.HexColor(FIL_COUL[coul]),
+                     strokeColor=colors.HexColor("#3A3A3A"), strokeWidth=0.8))
+        d.add(String(x, y - 4, str(n), fontName="UI-B", fontSize=11, textAnchor="middle",
+                     fillColor=colors.HexColor("#222222") if clair else colors.white))
+        ca, sa = math.cos(a), math.sin(a)
+        d.add(Line(x + 10 * ca, y + 10 * sa, cx + (R + 4) * ca, cy + (R + 4) * sa,
+                   strokeColor=colors.HexColor("#8A93A0"), strokeWidth=0.6))
+        lx, ly = cx + (R + 9) * ca, cy + (R + 9) * sa
+        anc = "start" if ca > 0.3 else ("end" if ca < -0.3 else "middle")
+        lignes = texte.split("\n")
+        y0 = ly - 3 + (len(lignes) - 1) * 4.5 if sa > -0.7 else ly - 8
+        for k, t in enumerate(lignes):
+            d.add(String(lx, y0 - 9 * k, t, fontName="UI-B" if k == 0 else "UI", fontSize=7.3, textAnchor=anc,
+                         fillColor=colors.HexColor("#222222") if k == 0 else colors.HexColor("#4A5A70")))
+    d.add(String(cx, 12, sous_titre, fontName="UI", fontSize=7.5, textAnchor="middle", fillColor=colors.HexColor("#4A5A70")))
+    d.add(String(cx, 0, titre, fontName="UI-B", fontSize=9, textAnchor="middle", fillColor=BLEU))
+    return d
+
+
+def schema_xlr_capteur(fils):
+    t = Table([[vue_xlr_fils("Côté soudure (cosses)", "on soude de ce côté", False, fils),
+                vue_xlr_fils("Côté broches (face avant)", "ce qu'on voit en branchant", True, fils)]],
+              colWidths=[LARGEUR * 0.5, LARGEUR * 0.5])
+    t.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "BOTTOM")]))
+    return [KeepTogether([t, P("Fiche XLR 5 <b>mâle</b> du câble (elle se branche sur l'embase femelle du boîtier). "
+                               "La couleur de chaque broche est celle du fil du câble réseau qui y est soudé ; "
+                               "gris = broche non utilisée.", "cap")])]
+
+
+def deux_images(g, d, legende, largeur=0.48):
+    cell = []
+    for nom in (g, d):
+        src = PILImage.open(os.path.join(IMG, nom))
+        w, h = src.size
+        lw = largeur * LARGEUR
+        cell.append(Image(os.path.join(IMG, nom), width=lw, height=lw * h / w))
+    t = Table([cell], colWidths=[LARGEUR / 2, LARGEUR / 2])
+    t.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    return [KeepTogether([t, P(legende, "cap")])]
+
+
+FILS_POT = {1: ("GND\n4 blancs\n+ piste A", "blanc"), 2: ("+5 V\norange\n+ piste B", "orange"),
+            3: ("Curseur\nvert", "vert"), 4: ("libre\n(bleu isolé)", None), 5: ("libre", None)}
+FILS_ENC = {1: ("GND\n4 blancs\n+ 0 V enc.", "blanc"), 2: ("+5 V\norange\n+ VCC enc.", "orange"),
+            3: ("Voie A\nvert", "vert"), 4: ("Voie B\nbleu", "bleu"), 5: ("libre", None)}
+FILS_LARG = {1: ("GND\n4 blancs\n+ borne C", "blanc"), 2: ("+5 V, orange\n(carte à LED\nseulement)", "orange"),
+             3: ("Signal\nvert\n+ borne NO", "vert"), 4: ("libre\n(bleu isolé)", None), 5: ("libre", None)}
+
+
+def table_cablage(lignes):
+    return [KeepTogether(T([["XLR", "Fil du câble réseau", "Côté capteur", "Leonardo"]] + lignes, [0.08, 0.3, 0.42, 0.2]))]
+
+
+def partie_capteurs(seul=True):
+    h = page_de_garde("Les digitaliseurs", "Capteurs des commandes de vol : mécanique, montage, câblage",
+                      "capteur_aerofreins.png") if seul else []
+
+    # ---------------------------------------------------------------- 1. Principe
+    h += [H1("1. Principe et règles communes")]
+    h += [P("Un <b>digitaliseur</b> est l'ensemble mécanique + capteur qui transforme le mouvement d'une commande "
+            "du planeur en signal électrique lu par le boîtier. Il y en a un par commande. Chacun est relié au "
+            "boîtier par son propre câble terminé par une fiche XLR 5 broches mâle.")]
+    h += T([["Commande", "Capteur", "Mécanique", "Fiche", "Joystick"],
+            ["Profondeur", "Potentiomètre linéaire à glissière 10 cm, 10 kΩ", "Bague serrée sur la tringle d'origine",
+             "F1 PROFONDEUR", "Axe X"],
+            ["Gauchissement", "Potentiomètre linéaire à glissière 10 cm, 10 kΩ",
+             "Bras pivotant sur la paroi gauche, rotule sur la boule de commande", "F2 GAUCHISSEMENT", "Axe RX"],
+            ["Palonnier", "Encodeur incrémental E38S6G5", "Chariot sur V-slot, courroie GT2", "F3 PALONNIER", "Axe Y"],
+            ["Aérofreins", "Encodeur incrémental E38S6G5", "Train d'engrenages ×5 sur la patte d'aérofreins",
+             "F4 AÉROFREINS", "Axe Z"],
+            ["Largage", "Fin de course d'imprimante 3D", "Fixé là où le câble fait basculer le crochet",
+             "F5 LARGAGE", "Bouton 1"]], [0.14, 0.27, 0.3, 0.16, 0.13])
+    h += [P("Les <b>potentiomètres</b> donnent une position absolue : rien à faire au démarrage. Les "
+            "<b>encodeurs</b> comptent un déplacement : à la mise sous tension, la position du moment devient le "
+            "zéro. D'où la règle : <b>brancher le simulateur palonnier au neutre et aérofreins rentrés</b>. Les "
+            "encodeurs étant de résolutions différentes, cela n'a aucune importance : la calibration relève la "
+            "course réelle de chaque commande.")]
+
+    h += [H2("1.1 Le câble : câble réseau souple")]
+    h += [P("Le boîtier est à l'arrière du fuselage : certains câbles font 3 à 4 m. On utilise du <b>câble réseau "
+            "Cat5e U/UTP souple</b> (multibrins, celui des cordons de brassage : on peut couper un cordon tout fait "
+            "et retirer les prises RJ45). Il contient 4 paires torsadées. En mettant <b>chaque signal dans une "
+            "paire avec un fil de masse</b>, on obtient une très bonne protection contre les parasites, sans "
+            "blindage.")]
+    h += attention("Ne pas utiliser de câble réseau <b>rigide</b> (monobrin, type Cat6A 23 AWG pour installation "
+                   "murale) : les fils cassent à force de vibrations et de mouvements, et le câble est trop gros "
+                   "pour la fiche.", "Câble rigide : non")
+    h += [P("<b>Code couleur commun à tous les capteurs</b> (le même partout : un câble se contrôle sans plan) :")]
+    h += T([["Fil", "Broche XLR", "Rôle"],
+            ["Les 4 fils <b>blancs</b> (blanc-orange, blanc-vert, blanc-bleu, blanc-marron), torsadés ensemble",
+             "1", "GND (masse)"],
+            ["<b>Orange</b>", "2", "+5 V (alimentation du capteur)"],
+            ["<b>Vert</b>", "3", "Signal 1 (curseur, voie A, contact)"],
+            ["<b>Bleu</b>", "4", "Signal 2 (voie B des encodeurs) ; sinon coupé ras et isolé"],
+            ["<b>Marron</b>", "—", "Non utilisé : coupé ras et isolé aux deux bouts"]], [0.55, 0.15, 0.3])
+
+    h += [H2("1.2 La fiche XLR : côté soudure et côté broches")]
+    h += [P("Les 5 cosses forment un arc ouvert vers le haut (côté verrou). <b>Côté soudure</b>, la broche 1 est "
+            "en haut à droite, puis 2, 3 (en bas), 4, et 5 en haut à gauche, dans le sens des aiguilles d'une "
+            "montre. <b>Côté broches</b>, tout est en miroir. Les numéros sont moulés sur l'isolant de la fiche "
+            "Neutrik : ils font foi.")]
+    h += N("Enfiler sur le câble, dans l'ordre : capot, manchon, serre-câble <b>avant</b> de souder.",
+           "Dénuder la gaine sur 15 mm, les fils sur 3 mm. Torsader les 4 blancs ensemble.",
+           "Étamer les cosses et les fils.",
+           "Souder dans l'ordre 3, 4, 2, 5 puis 1 (le paquet de blancs en dernier).",
+           "Gaine thermorétractable de 2 mm sur chaque cosse ; vérifier l'absence de contact entre cosses.",
+           "Remonter la fiche, serrer le serre-câble sur la gaine (pas sur les fils).")
+
+    h += [H2("1.3 Contrôle d'un câble au multimètre")]
+    h += L("<b>Continuité</b> : chaque broche de la fiche XLR jusqu'au fil correspondant côté capteur.",
+           "<b>Pas de court-circuit</b> entre broches voisines de la fiche (capteur débranché).",
+           "Capteur soudé : entre broches 1 et 2, un potentiomètre doit donner environ 10 kΩ ; entre 1 et 3, une "
+           "valeur qui varie quand on bouge la commande.")
+
+    h += [H2("1.4 Pièces imprimées")]
+    h += [P("Les fichiers à imprimer (<font face='Mono'>.stl</font>), les plans 3D (<font face='Mono'>.step</font>) "
+            "et les designs Fusion 360 (<font face='Mono'>.f3d</font>) sont dans le dépôt git, dossier "
+            "<font face='Mono'>hardware/commandes/</font>, un sous-dossier par commande. PETG conseillé (meilleure "
+            "tenue que le PLA dans un fuselage au soleil), 4 périmètres pour les pièces qui reprennent un effort.")]
+    h += T([["Commande", "Dossier", "Pièces à imprimer"],
+            ["Profondeur", "profondeur/", "support_potentiometre, demi_bague_haute, demi_bague_basse, "
+             "garniture_TPU (<b>en TPU</b>)"],
+            ["Gauchissement", "gauchissement/", "base_interieure, base_exterieure, bras_porte_potentiometre, axe, rotule"],
+            ["Palonnier", "palonnier/", "support_encodeur, chariot_corps1 à chariot_corps4"],
+            ["Aérofreins", "aerofreins/", "support_encodeur, couronne_80dents, soleil_16dents, "
+             "satellite_32dents (<b>3 exemplaires</b>)"]], [0.17, 0.18, 0.65])
+    h += [PageBreak()]
+
+    # ---------------------------------------------------------------- 2. Profondeur
+    h += [H1("2. Profondeur (F1)")]
+    h += [H2("2.1 Mécanique")]
+    h += I("capteur_profondeur.png", 0.62, "Support du potentiomètre, demi-bagues et, à gauche, la garniture TPU "
+                                           "(modèle Fusion « Mecanique profondeur »).")
+    h += [P("Le digitaliseur reprend le mouvement, presque rectiligne, de la <b>tringle de commande de profondeur "
+            "d'origine</b>. Le potentiomètre à glissière est encastré dans le support ; une bague serrée sur la "
+            "tringle entraîne son curseur.")]
+    h += T([["Pièce", "Rôle"],
+            ["Support du potentiomètre (gravé PTG 82)", "Loge le potentiomètre de 10 cm ; l'ouverture (la "
+             "« trappe ») à une extrémité laisse passer les fils. Fixé par velcro."],
+            ["Demi-bague haute + demi-bague basse", "Se vissent l'une sur l'autre de part et d'autre de la tringle ; "
+             "la demi-bague basse entraîne le curseur du potentiomètre."],
+            ["Garniture en U (TPU)", "Prise en sandwich entre les demi-bagues et la tringle acier : elle assure "
+             "l'adhérence sans abîmer la tringle."]], [0.32, 0.68])
+    h += [H2("2.2 Montage")]
+    h += N("Souder le câble sur le potentiomètre (voir 2.3) <b>avant</b> de le mettre en place.",
+           "Passer les fils par la trappe, poser le potentiomètre dans son logement et le coller (colle "
+           "cyanoacrylate ou colle chaude, un point à chaque bout ; pas de colle sur la glissière).",
+           "Coller le velcro : une face sur la paroi, une face sur le support. Le support doit être <b>parallèle "
+           "à la tringle</b>, sinon le curseur force en bout de course.",
+           "Manche au neutre, curseur à mi-course : placer la garniture TPU autour de la tringle, puis serrer les "
+           "deux demi-bagues par-dessus.",
+           "Vérifier, manche plein avant puis plein arrière, que le curseur n'arrive jamais en butée : la course "
+           "de la tringle doit tenir dans les 10 cm.",
+           "Brider le câble en sortie de support.")
+    h += [H2("2.3 Câblage")]
+    h += [P("Le potentiomètre à glissière a ses pattes <b>aux deux bouts</b> : à un bout, une extrémité de piste "
+            "et le curseur ; à l'autre bout, l'autre extrémité de piste. Pour reconnaître le curseur : au "
+            "multimètre, c'est la patte dont la résistance vers les autres <b>varie</b> quand on déplace la "
+            "glissière. Le fil de l'extrémité éloignée longe le potentiomètre dans le support.")]
+    h += table_cablage([["1", "4 blancs torsadés", "Piste, extrémité A", "GND"],
+                        ["2", "Orange", "Piste, extrémité B", "+5 V"],
+                        ["3", "Vert", "Curseur", "A0"],
+                        ["—", "Bleu, marron", "Coupés ras et isolés", "—"]])
+    h += schema_xlr_capteur(FILS_POT)
+    h += astuce("Si l'axe varie à l'envers, ne pas ressouder : inverser l'axe dans le simulateur.")
+    h += [PageBreak()]
+
+    # ---------------------------------------------------------------- 3. Gauchissement
+    h += [H1("3. Gauchissement (F2)")]
+    h += [H2("3.1 Mécanique")]
+    h += I("capteur_gauchissement.png", 0.45, "Base ronde vissée sur la paroi, bras porte-potentiomètre et rotule "
+                                              "(modèle Fusion « Commande gauchissement V2 »).")
+    h += [P("Le digitaliseur est vissé sur la <b>paroi gauche</b> du fuselage. La boule de la commande de "
+            "gauchissement se déplace le long d'un bras qui porte le potentiomètre ; comme la boule décrit un arc, "
+            "le bras <b>pivote</b> sur son axe pour la suivre. Le potentiomètre ne mesure ainsi que le déplacement "
+            "le long du bras.")]
+    h += T([["Pièce", "Rôle"],
+            ["Base extérieure + base intérieure (Ø 90 mm)", "Vissées dans la paroi par 2 vis : partie fixe"],
+            ["Axe imprimé + goupille", "Articulation entre la base et le bras"],
+            ["Bras porte-potentiomètre (169 mm, gravé PTG 82)", "Loge le potentiomètre dans sa fente longue ; "
+             "2 petites fenêtres aux extrémités pour passer les fils"],
+            ["Rotule", "S'emboîte sur le curseur du potentiomètre et se clipse sur la boule de la commande"]],
+           [0.38, 0.62])
+    h += [H2("3.2 Montage")]
+    h += N("Souder le câble sur le potentiomètre (voir 3.3), fils passés par les fenêtres du bras.",
+           "Mettre le potentiomètre dans la fente du bras.",
+           "Assembler le bras sur la base avec l'axe imprimé et <b>mettre la goupille</b>.",
+           "Visser la base sur la paroi gauche (2 vis).",
+           "Emboîter la rotule sur le curseur, puis la clipser sur la boule de la commande.",
+           "Manche à fond à gauche puis à droite : vérifier que le curseur n'arrive pas en butée et que le bras "
+           "pivote librement.",
+           "Laisser une <b>boucle de mou</b> au niveau de l'articulation, puis brider le câble sur la partie fixe : "
+           "aucun effort ne doit arriver sur les soudures.")
+    h += [H2("3.3 Câblage")]
+    h += [P("Identique à la profondeur. Pattes aux deux bouts du potentiomètre : le fil de l'extrémité éloignée "
+            "longe le bras jusqu'à l'autre fenêtre.")]
+    h += table_cablage([["1", "4 blancs torsadés", "Piste, extrémité A", "GND"],
+                        ["2", "Orange", "Piste, extrémité B", "+5 V"],
+                        ["3", "Vert", "Curseur", "A1"],
+                        ["—", "Bleu, marron", "Coupés ras et isolés", "—"]])
+    h += schema_xlr_capteur(FILS_POT)
+    h += [PageBreak()]
+
+    # ---------------------------------------------------------------- 4. Palonnier
+    h += [H1("4. Palonnier (F3)")]
+    h += [H2("4.1 Mécanique")]
+    h += deux_images("capteur_palonnier.png", "capteur_palonnier_chariot.png",
+                     "À gauche : V-slot et support de l'encodeur (« Support encodeur »). À droite : les pièces du "
+                     "chariot (« Mecanique palonier »).")
+    h += [P("Mécanique d'imprimante 3D classique, avec beaucoup de pièces du commerce. Un <b>chariot</b> roule sur "
+            "un profilé alu <b>V-slot 20 × 20</b> ; il est fixé sur <b>l'un des deux câbles</b> de la commande de "
+            "palonnier. En bougeant, il entraîne une <b>courroie GT2</b> qui passe dans les rainures du profilé "
+            "et fait tourner la petite poulie montée sur l'axe de l'encodeur, à une extrémité du profilé.")]
+    h += [P("L'encodeur fait plusieurs tours sur la course complète : la résolution est excellente. Le nombre de "
+            "dents de la poulie n'a pas besoin d'être connu : la calibration relève la course.")]
+    h += attention(["Les efforts aux pieds sont importants. Les <b>butées</b> doivent être sur le palonnier ou "
+                    "ses câbles, <b>jamais sur le chariot ni la courroie</b> : la courroie sauterait des dents (et "
+                    "l'axe se décalerait) ou le chariot casserait.",
+                    "Pas de fin de course : la position de départ est celle de la mise sous tension (palonnier au "
+                    "neutre)."], "Butées mécaniques")
+    h += [H2("4.2 Montage")]
+    h += N("Monter l'encodeur sur son support, la poulie GT2 sur son axe (vis de blocage sur le méplat).",
+           "Fixer le support en bout de V-slot, monter le chariot (roues) sur le profilé.",
+           "Passer la courroie autour de la poulie et du renvoi, la fixer au chariot et la <b>tendre</b> : sans "
+           "jeu, mais sans forcer sur l'axe de l'encodeur.",
+           "Fixer le profilé dans le fuselage, parallèle au câble de palonnier.",
+           "Palonnier au neutre, chariot au milieu de sa course : serrer le chariot sur le câble.",
+           "Palonnier à fond des deux côtés : le chariot ne doit jamais toucher le support ni le bout du profilé.")
+    h += [H2("4.3 Câblage")]
+    h += [P("Encodeur E38S6G5 à sortie NPN (collecteur ouvert), alimenté en 5 V par le boîtier. Les couleurs de "
+            "fils ci-dessous sont les plus courantes : <b>les vérifier sur l'étiquette</b> de l'encodeur.")]
+    h += table_cablage([["1", "4 blancs torsadés", "0 V (noir) + blindage de l'encodeur", "GND"],
+                        ["2", "Orange", "VCC (rouge)", "+5 V"],
+                        ["3", "Vert", "Voie A (vert)", "D2"],
+                        ["4", "Bleu", "Voie B (blanc)", "D3"],
+                        ["—", "Marron", "Coupé ras et isolé. Isoler aussi le fil Z (jaune) de l'encodeur", "—"]])
+    h += schema_xlr_capteur(FILS_ENC)
+    h += astuce("Si l'axe tourne à l'envers : permuter vert et bleu (broches 3 et 4) côté encodeur, ou inverser "
+                "l'axe dans le simulateur.")
+    h += [PageBreak()]
+
+    # ---------------------------------------------------------------- 5. Aérofreins
+    h += [H1("5. Aérofreins (F4)")]
+    h += [H2("5.1 Mécanique")]
+    h += deux_images("capteur_aerofreins.png", "capteur_aerofreins_dessus.png",
+                     "Modèle Fusion « Commande AF » : support gravé PTG 82, train d'engrenages, encodeur au centre "
+                     "et, dessous, la patte d'aérofreins du planeur.")
+    h += [P("L'encodeur récupère le mouvement de la <b>patte d'aérofreins</b> (pièce acier d'origine du planeur). "
+            "La patte ne tourne que de 30 à 40° : un <b>train d'engrenages</b> multiplie ce mouvement pour "
+            "augmenter la résolution.")]
+    h += T([["Pièce", "Rôle"],
+            ["Support de l'encodeur (fixe)", "Porte l'encodeur et les 3 axes fixes des satellites"],
+            ["Couronne (80 dents, denture intérieure)", "En pivot sur le support, <b>entraînée par la patte</b>"],
+            ["3 satellites (32 dents)", "Sur des axes fixes : ils transmettent le mouvement de la couronne au soleil"],
+            ["Soleil (16 dents)", "Au centre, monté sur l'axe de l'encodeur"]], [0.38, 0.62])
+    h += [P("Rapport : <b>80 / 16 = 5</b>. Les 30 à 40° de la patte deviennent 150 à 200° à l'encodeur, moins "
+            "d'un tour. Le soleil tourne en sens inverse de la couronne : à corriger, si besoin, par l'inversion "
+            "d'axe dans le simulateur.")]
+    h += [H2("5.2 Montage")]
+    h += N("Fixer l'encodeur sur le support ; emmancher le soleil sur son axe (6 mm).",
+           "Monter les 3 satellites sur leurs axes, puis la couronne : vérifier que tout tourne <b>sans point dur</b> "
+           "à la main (un peu de graisse PTFE sur les dentures).",
+           "Fixer le support sur la structure, la couronne en prise avec la patte d'aérofreins.",
+           "Aérofreins rentrés puis sortis à fond : rien ne doit forcer ni frotter.")
+    h += [H2("5.3 Câblage")]
+    h += [P("Identique au palonnier (encodeur E38S6G5), seules les entrées de la Leonardo changent.")]
+    h += table_cablage([["1", "4 blancs torsadés", "0 V (noir) + blindage de l'encodeur", "GND"],
+                        ["2", "Orange", "VCC (rouge)", "+5 V"],
+                        ["3", "Vert", "Voie A (vert)", "D7"],
+                        ["4", "Bleu", "Voie B (blanc)", "D8"],
+                        ["—", "Marron", "Coupé ras et isolé. Isoler aussi le fil Z (jaune)", "—"]])
+    h += schema_xlr_capteur(FILS_ENC)
+    h += [PageBreak()]
+
+    # ---------------------------------------------------------------- 6. Largage
+    h += [H1("6. Largage (F5)")]
+    h += [H2("6.1 Mécanique")]
+    h += [P("Pas de pièce imprimée : un <b>fin de course d'imprimante 3D</b> est fixé à l'endroit où le câble de "
+            "largage fait basculer le crochet. Quand on tire la commande de largage, le crochet bascule et appuie "
+            "sur le levier du fin de course : le PC voit le <b>bouton 1</b> enfoncé.")]
+    h += L("Régler la position pour que le contact se fasse <b>avant</b> la butée du crochet, sans que le levier "
+           "du fin de course serve de butée.",
+           "Fixer par 2 vis (trous du fin de course) ou par collier sur une pièce fixe.")
+    h += [H2("6.2 Câblage")]
+    h += [P("Deux modèles courants :")]
+    h += T([["Modèle", "Câblage"],
+            ["<b>Microrupteur nu</b> (3 bornes C, NO, NC)", "Borne C → 4 blancs (broche 1) ; borne NO → vert "
+             "(broche 3). Borne NC libre ; orange non utilisé (isolé)."],
+            ["<b>Petite carte avec LED</b> (3 fils VCC, GND, SIG)", "GND → blancs (broche 1) ; VCC → orange "
+             "(broche 2) ; SIG → vert (broche 3). Vérifier que SIG passe à 0 V quand on appuie ; sinon, inverser "
+             "le bouton dans le simulateur ou se brancher directement sur le microrupteur de la carte."]],
+           [0.3, 0.7])
+    h += schema_xlr_capteur(FILS_LARG)
+
+    # ---------------------------------------------------------------- 7. Essais
+    h += [H1("7. Essais et relevé")]
+    h += N("Brancher chaque fiche sur l'embase du même nom (F1 sur PROFONDEUR F1, etc.).",
+           "Brancher l'USB : palonnier au neutre, aérofreins rentrés.",
+           "Sur le faux instrument, page <b>COMMANDES</b> (ou dans Windows : <font face='Mono'>joy.cpl</font>) : "
+           "bouger chaque commande d'une butée à l'autre. La barre correspondante doit bouger, régulièrement, "
+           "sans saut.",
+           "Faire la calibration (mode d'emploi, chapitre Calibration).")
+    h += [KeepTogether([P("Relevé à remplir et à garder avec le boîtier :")] +
+                       T([["Fiche", "Commande", "Longueur de câble", "Capteur (réf., résolution)", "Remarque"]] +
+                         [[f, c, "", "", ""] for f, c in (("F1", "Profondeur"), ("F2", "Gauchissement"),
+                                                          ("F3", "Palonnier"), ("F4", "Aérofreins"),
+                                                          ("F5", "Largage"))],
+                         [0.09, 0.18, 0.18, 0.3, 0.25]))]
+    if not seul:
+        return h
+    construire("ptg82_digitaliseurs.pdf", "Les digitaliseurs", h)
+
+
+# =====================================================================================
+# Annexe : structure du dépôt git
+# =====================================================================================
+ARBO = """simu-ptg82/
+├── Readme.md                  présentation, liens vers tout
+├── BACKLOG.md                 ce qui reste à faire
+├── doc/
+│   ├── *.pdf                  les documents (celui-ci compris)
+│   ├── img/                   images des documents
+│   └── src/gen_docs.py        génère les PDF ; gen_ecrans.py : écrans
+├── controler/                 firmware de l'Arduino Leonardo
+│   ├── controler-with-calibration.ino
+│   ├── controler.ino
+│   └── test_liaison_leonardo/ test de la liaison avec l'instrument
+├── instrument/                programmes du faux instrument (RP2040)
+│   ├── test_ecran/ test_potars/ test_buzzer/ test_cablage/
+│   └── test_liaison/          pages, calibration guidée, protocole.h
+└── hardware/
+    ├── kicad/                 shield XLR (schéma, PCB, 3D)
+    ├── boitier/               boîtier principal (.stl, .step, .f3d)
+    ├── instrument/            boîtier du faux instrument
+    ├── commandes/             digitaliseurs (un dossier par commande)
+    ├── achats.md, bom-lcsc.md nomenclature et achats
+    └── *.md, *.csv            plan et netlist du shield, guides"""
+
+
+def partie_depot():
+    h = []
+    lien = '<link href="%s" color="#1F4E79"><u>%s</u></link>' % (DEPOT, DEPOT)
+    h += [H1("1. Récupérer les fichiers")]
+    h += [P("Tout le projet est dans un dépôt git public : " + lien + ".")]
+    h += L("<b>Sans compte et sans logiciel</b> : sur la page du dépôt, bouton vert <b>Code</b> → <b>Download "
+           "ZIP</b>. On obtient un dossier avec tous les fichiers.",
+           "<b>Un seul fichier</b> : cliquer dessus dans GitHub, puis sur l'icône de téléchargement "
+           "(<i>Download raw file</i>).",
+           "<b>Avec git</b> (pour suivre les mises à jour) : <font face='Mono'>git clone " + DEPOT + "</font>, "
+           "puis <font face='Mono'>git pull</font> de temps en temps.")
+    h += [H1("2. Organisation des dossiers")]
+    h += [code(ARBO)]
+    h += [H1("3. Quel fichier pour quoi faire ?")]
+    h += T([["Je veux…", "Fichier(s)", "Logiciel"],
+            ["Imprimer une pièce", "<font face='Mono'>.stl</font> du dossier <font face='Mono'>hardware/…</font>",
+             "Trancheur (PrusaSlicer, Cura, Bambu Studio…)"],
+            ["Modifier une pièce", "<font face='Mono'>.f3d</font> (Fusion 360) ou <font face='Mono'>.step</font> "
+             "(tous logiciels de CAO) ; pour les boîtiers, le script <font face='Mono'>cad_*.py</font>",
+             "Fusion 360, FreeCAD, CadQuery"],
+            ["Faire fabriquer la carte", "<font face='Mono'>hardware/kicad/</font>", "KiCad 9 (export Gerber pour JLCPCB)"],
+            ["Programmer la Leonardo", "<font face='Mono'>controler/*.ino</font>", "Arduino IDE"],
+            ["Programmer l'instrument", "<font face='Mono'>instrument/…/*.uf2</font> : copier sur la carte en mode "
+             "BOOT ; ou le <font face='Mono'>.ino</font>", "Explorateur Windows ; Arduino IDE (cœur RP2040)"],
+            ["Mettre à jour ces documents", "<font face='Mono'>doc/src/gen_docs.py</font> puis "
+             "<font face='Mono'>python doc/src/gen_docs.py</font>", "Python 3 + reportlab"],
+            ["Signaler un problème, proposer une amélioration", "Onglet <b>Issues</b> du dépôt", "Navigateur"]],
+           [0.25, 0.45, 0.3])
+    return h
+
+
+# =====================================================================================
+# Manuel : le faux instrument (écrans)
+# =====================================================================================
+def ecrans(*paires):
+    """Écrans de l'instrument, 2 par ligne, avec leur légende."""
+    lignes, ligne = [], []
+    for nom, leg in paires:
+        lw = 0.44 * LARGEUR
+        src = PILImage.open(os.path.join(IMG, nom))
+        w, hh = src.size
+        ligne.append([Image(os.path.join(IMG, nom), width=lw, height=lw * hh / w), P(leg, "cap")])
+        if len(ligne) == 2:
+            lignes.append(ligne)
+            ligne = []
+    if ligne:
+        lignes.append(ligne + [""])
+    t = Table(lignes, colWidths=[LARGEUR / 2, LARGEUR / 2])
+    t.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    return [t, Spacer(1, 4)]
+
+
+def manuel_instrument():
+    h = [H1("5. Le faux instrument")]
+    h += [P("Le faux instrument, rond, dans le tableau de bord, est l'écran de réglage du simulateur. Il a un "
+            "écran, deux molettes et deux boutons :")]
+    h += T([["Commande", "Rôle"],
+            ["Molette <b>SÉLECTEUR</b>", "Choisit la page affichée (4 positions)"],
+            ["Molette <b>RÉGLAGE</b>", "Page DEBUG : remonte dans le journal"],
+            ["Bouton <b>VALIDER</b>", "Action principale de la page (indiquée en bas de l'écran : « VAL: … »)"],
+            ["Bouton <b>RETOUR</b>", "Action secondaire ou annulation (« RET: … »)"]], [0.3, 0.7])
+    h += boite("État actuel", "Ces écrans sont ceux des programmes de test de la liaison (instrument "
+               "<font face='Mono'>test_liaison</font>, Leonardo <font face='Mono'>test_liaison_leonardo</font>). "
+               "Le firmware définitif de la Leonardo (joystick + liaison avec l'instrument) est en cours "
+               "d'écriture : en attendant, avec le firmware joystick, l'instrument affiche « ? » et la calibration "
+               "se fait avec le largage (§ 3.1).", GRIS, BLEU)
+    h += [H2("5.1 À la mise sous tension")]
+    h += ecrans(("ecran_intro.png", "Animation de démarrage (10 s) : un planeur traverse l'écran puis spirale "
+                 "dans une pompe. Un appui sur un bouton la passe."),
+                ("ecran_sans_liaison.png", "« ? » qui clignote en haut à droite : pas de liaison avec le boîtier "
+                 "(câble F6, boîtier non alimenté, firmware)."))
+    h += [P("<b>En-tête de toutes les pages</b> : nom de la page à gauche ; mode du boîtier (<b>NORM</b> = "
+            "fonctionnement normal, <b>CALIB</b> = calibration en cours) ; à droite, un <b>point plein</b> = "
+            "liaison avec le boîtier correcte.")]
+    h += [H2("5.2 Changer de page")]
+    h += [P("Tourner la molette SÉLECTEUR : de gauche à droite, <b>COMMANDES</b>, <b>LIAISON</b>, "
+            "<b>VERSIONS</b>, <b>DEBUG</b>. Un petit bip confirme chaque changement de page.")]
+    h += [H2("5.3 Page COMMANDES : position des capteurs")]
+    h += ecrans(("ecran_commandes.png", "Commandes au repos : manche, palonnier au milieu, aérofreins rentrés."),
+                ("ecran_commandes_largage.png", "Aérofreins sortis et largage tiré (case LARG pleine)."))
+    h += T([["Ligne", "Commande", "Affichage"],
+            ["PROF X", "Profondeur", "Valeur envoyée au PC (0 à 1023) et barre"],
+            ["GAUC RX", "Gauchissement", "Idem"],
+            ["PALO Y", "Palonnier", "Idem"],
+            ["AERO Z", "Aérofreins", "Idem"],
+            ["LARG", "Largage", "Case pleine quand la commande de largage est tirée"]], [0.15, 0.25, 0.6])
+    h += L("<b>VALIDER</b> : lance la <b>calibration guidée</b> (§ 5.4).",
+           "<b>RETOUR</b> : <b>recentre</b> les encodeurs. À utiliser si le palonnier ou les aérofreins semblent "
+           "décalés : mettre d'abord le palonnier au neutre et les aérofreins rentrés, puis appuyer.")
+    h += [H2("5.4 Calibration guidée")]
+    h += [P("Elle relève la course réelle de chaque commande. Une commande à la fois, l'écran dit quoi faire ; la "
+            "barre montre la commande concernée, les petits traits au-dessus marquent les butées relevées, et "
+            "« course » indique la part de la plage utilisée.")]
+    h += ecrans(("ecran_calib_1.png", "Étape 1/5 : manche tiré et poussé à fond. Les traits marquent les butées "
+                 "atteintes."),
+                ("ecran_calib_4.png", "Étape 4/5 : aérofreins rentrés puis sortis à fond (ici, en cours)."),
+                ("ecran_calib_5.png", "Étape 5/5 : palonnier au neutre, aérofreins rentrés, puis VALIDER pour "
+                 "enregistrer."),
+                ("ecran_calib_ok.png", "Retour à la page COMMANDES : « Calibration enregistrée » pendant 3 s, "
+                 "avec un bip."))
+    h += N("Page COMMANDES, appuyer sur <b>VALIDER</b> : le boîtier passe en mode CALIB.",
+           "Étape 1 : <b>manche tiré et poussé à fond</b>, puis VALIDER.",
+           "Étape 2 : <b>manche à fond à gauche et à droite</b>, puis VALIDER.",
+           "Étape 3 : <b>palonnier à fond des deux côtés</b>, puis VALIDER.",
+           "Étape 4 : <b>aérofreins rentrés puis sortis à fond</b>, puis VALIDER.",
+           "Étape 5 : <b>palonnier au neutre, aérofreins rentrés</b>, puis VALIDER : la calibration est "
+           "enregistrée dans le boîtier (elle est conservée hors tension).")
+    h += astuce(["À tout moment, <b>RETOUR</b> annule : l'ancienne calibration est conservée.",
+                 "Une « course » inférieure à 50 % sur une commande indique un souci mécanique (capteur mal "
+                 "entraîné, bague qui glisse) : le corriger avant de valider."])
+    h += [H2("5.5 Page LIAISON : état de la communication")]
+    h += ecrans(("ecran_liaison.png", "Compteurs de la liaison et réglages du boîtier."),
+                ("ecran_versions.png", "Page VERSIONS (§ 5.6)."))
+    h += T([["Ligne", "Signification"],
+            ["recu / err", "Messages reçus du boîtier, et messages abîmés. <b>err doit rester à 0</b> (ou presque)"],
+            ["envoye / cal", "Messages envoyés au boîtier ; cal = 1 si une calibration est enregistrée"],
+            ["ZM / INV / VOL", "Réglages du boîtier : zone morte, inversion d'axes, volume des bips"],
+            ["> …", "Dernière réponse du boîtier"]], [0.22, 0.78])
+    h += [P("<b>VALIDER</b> augmente le volume des bips (0 à 3, puis retour à 0).")]
+    h += [H2("5.6 Page VERSIONS")]
+    h += [P("Versions des programmes du <b>boîtier</b> et de l'<b>instrument</b>, et version du protocole de "
+            "communication des deux côtés (elles doivent être identiques). À donner en cas de demande d'aide.")]
+    h += [H2("5.7 Page DEBUG : journal du boîtier")]
+    h += ecrans(("ecran_debug.png", "Journal du boîtier en défilement : messages envoyés (>) et reçus (<), "
+                 "ligne d'état toutes les 2 s."),)
+    h += L("<b>VALIDER</b> : défilement automatique (les derniers messages, en bas).",
+           "<b>RETOUR</b> : pause (« || PAUSE » dans l'en-tête).",
+           "En pause, <b>molette RÉGLAGE</b> : remonte dans le journal (64 dernières lignes) ; à fond à droite = "
+           "le plus récent.")
     return h
 
 
@@ -1552,24 +2156,33 @@ def doc_complet():
           P("Interface des commandes de vol du simulateur de planeur ASK-21<br/>"
             "Arduino Leonardo + shield XLR · faux instrument RP2040-Zero", "sous"),
           Spacer(1, 6 * mm), P("Version %s du %s" % (VERSION, DATE), "sous"), PageBreak()]
-    h += [H1("Sommaire")]
+    h += [P("Sommaire", "h1t")]
     h += T([["Partie", "Contenu"],
             ["A. Fonctionnement", "Schéma de principe, calculateur principal (Leonardo), calculateur secondaire "
              "(instrument), protocole de communication, état d'avancement"],
             ["B. Mode d'emploi", "Branchement, calibration, réglage du simulateur, dépannage"],
             ["C. Fabrication du boîtier principal", "Nomenclature, soudure du shield, connecteurs, faisceaux, "
              "assemblage, firmware"],
-            ["D. Fabrication du faux instrument", "Nomenclature, brochage, câblage, épissures, tests, boîtier imprimé"]],
+            ["D. Fabrication du faux instrument", "Nomenclature, brochage, câblage, épissures, tests, boîtier imprimé"],
+            ["E. Les digitaliseurs", "Capteurs des commandes de vol : mécanique, montage, câblage et fiches XLR "
+             "de chaque commande"],
+            ["F. Annexe : le dépôt git", "Organisation des fichiers, téléchargement, quel fichier pour quoi faire"]],
            [0.32, 0.68])
     h += [P("Dans chaque partie, les numéros de section portent la lettre de la partie (B3, C5.2…). Un renvoi "
             "« § 5.6 » écrit sans lettre désigne une section de la même partie.")]
+    h += sources() + [PageBreak()]
+    h += table_des_matieres()
     parties = [("A", "Fonctionnement", "Comment ça marche, des capteurs au protocole série", partie_fonctionnement, None),
                ("B", "Mode d'emploi", "Branchement · calibration · simulateur · dépannage", lambda: doc_manuel(False),
                 "boitier_ouvert_usb.png"),
                ("C", "Fabrication du boîtier principal", "Shield XLR · Leonardo · faisceaux · boîtier imprimé",
                 lambda: doc_montage(False), "pcb_iso.png"),
                ("D", "Fabrication du faux instrument", "RP2040-Zero · OLED · molettes · boutons · buzzer",
-                lambda: doc_instrument(False), "rp2040_connecteurs.jpg")]
+                lambda: doc_instrument(False), "rp2040_connecteurs.jpg"),
+               ("E", "Les digitaliseurs", "Capteurs des commandes de vol : mécanique, montage, câblage",
+                lambda: partie_capteurs(False), "capteur_aerofreins.png"),
+               ("F", "Annexe : le dépôt git", "Où sont les fichiers, comment les récupérer et les utiliser",
+                partie_depot, None)]
     for lettre, titre, sous, f, img in parties:
         h += page_partie(lettre, titre, sous, img)
         PREFIXE = lettre
@@ -1577,11 +2190,12 @@ def doc_complet():
             h += f()
         finally:
             PREFIXE = ""
-    construire("ptg82_documentation_complete.pdf", "Documentation complète", h)
+    construire("ptg82_documentation_complete.pdf", "Documentation complète", h, NIVEAUX_COMPLET)
 
 
 if __name__ == "__main__":
     doc_montage()
     doc_manuel()
     doc_instrument()
+    partie_capteurs()
     doc_complet()
